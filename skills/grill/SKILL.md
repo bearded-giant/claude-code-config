@@ -63,7 +63,7 @@ In-scope repos only (see Scope). Turn 1 finding source is the Greptile CLI (`gre
 
 ### Run (turn 1)
 
-`greptile review -b <base> --json`. Base unqualified (`main`, not `origin/main`). Read stdout directly; NEVER redirect into the worktree (dirty tree trips the uncommitted-changes refusal on re-run). Takes about a minute: no short timeout, never start a second review while one runs.
+`git fetch origin <base>`, then `greptile review -b "$(git merge-base HEAD origin/<base>)" --json`: `-b` takes an unqualified branch or a commit, never `origin/<base>`. Never pass the bare branch name: a local `<base>` behind origin (worktree layouts never pull it) makes Greptile review every newer upstream commit too, and the MR review later reuses that run, so its findings on untouched files stick to the MR at 0/5. Read stdout directly; NEVER redirect into the worktree (dirty tree trips the uncommitted-changes refusal on re-run). Takes about a minute: no short timeout, never start a second review while one runs.
 
 Exit 0 is normal whatever the findings. Non-zero = review did not finish. Recover first: `greptile review status --json` (exit 3 → wait 30s, retry), then `greptile review show <runId> --json`. Recovery fails → abort with stub `01-run.md` (`status: refused`, stderr line as reason). `every committed change was held back` → same abort; `--include` only when user asks.
 
@@ -263,7 +263,7 @@ To reset: delete `.config.yaml` or pass `--no-sticky` (skill ignores file for th
 
 Loop runs up to `loops` turns (default 3, configurable). Each turn:
 
-1. N=1: in scope, `greptile review -b <base> --json` + `git diff <base>...HEAD` for context → triage (see Greptile review); out of scope, self-review the diff (see Scope); N>1: `git diff` (prior turn's auto-fix edits) → self-review
+1. N=1: in scope, `greptile review -b <merge-base sha> --json` + `git diff <base>...HEAD` for context → triage (see Greptile review); out of scope, self-review the diff (see Scope); N>1: `git diff` (prior turn's auto-fix edits) → self-review
 2. Score every finding (sev + conf)
 3. Write `NN-run.md` with all findings + dispositions
 4. Apply `auto-fix` items (edit files only — no stage/commit/push)
@@ -320,7 +320,7 @@ Diff makes a breaking change to something another repo consumes (API route or re
 5. **Refusal check** (see Refusal cases). Bail out terse if tripped. Then **Scope check** (see Scope): in scope → **Greptile preflight** (see Greptile review), fails → stop and report; out of scope → self-review, no Greptile.
 6. **Write sticky config** back to `<dir>/.config.yaml` (unless `--no-sticky`).
 7. **Loop turn N = 1**:
-   a. N=1, in scope: run `greptile review -b <base> --json` (see Greptile review); read `git diff <base>...HEAD` for context. N=1, out of scope: self-review `git diff <base>...HEAD` (see Scope). N>1: `git diff` (uncommitted auto-fix edits from turn N-1) plus surrounding lines; review only those hunks for regressions and status prior findings against the working tree. Do not re-review the committed diff.
+   a. N=1, in scope: run `greptile review -b <merge-base sha> --json` (see Run (turn 1)); read `git diff <base>...HEAD` for context. N=1, out of scope: self-review `git diff <base>...HEAD` (see Scope). N>1: `git diff` (uncommitted auto-fix edits from turn N-1) plus surrounding lines; review only those hunks for regressions and status prior findings against the working tree. Do not re-review the committed diff.
    b. `prior` non-empty → status each prior finding first, with evidence: RESOLVED (head no longer exhibits it, cite file:line), STILL OPEN, or REGRESSED (fixed in the earlier grill, back in this diff). STILL OPEN and REGRESSED re-enter as findings and score normally. Then map every Greptile comment to a candidate finding (see Greptile review), or collect self-review candidates when out of scope; N>1: self-review the fix hunks as skeptical staff engineer. Diff includes data-emitting scripts → apply Generated-output rule (run on sample, inspect output). Diff breaks a cross-repo contract → apply Cross-repo contract rule (read consumers).
    c. Candidate findings sev ≥ 3 → Verification pass (refute before score). Record evidence or refutation.
    d. For each surviving finding: assign category, severity, confidence, evidence, file:line, problem, fix.

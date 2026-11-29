@@ -67,7 +67,7 @@ commit before reviewing.
 
 ```bash
 greptile review --json                  # committed merge-base...HEAD changes
-greptile review -b main --json          # review against an explicit base branch
+greptile review -b "$(git merge-base HEAD origin/main)" --json   # explicit base; a stale local `main` widens the diff
 greptile review --resume --json         # continue a review that stopped partway
 ```
 
