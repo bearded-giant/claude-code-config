@@ -209,18 +209,22 @@ def build_client(cfg: dict[str, Any]):
 
 def extract_text(interaction: Any) -> str:
     """Extract final text from Interactions API response (single or multi-hop)."""
+    chunks: list[str] = []
+    for step in getattr(interaction, "steps", None) or []:
+        if getattr(step, "type", "") != "model_output":
+            continue
+        content = getattr(step, "text", None) or getattr(step, "content", None) or []
+        # sdk 3.x content is a list of TextContent; continuation hops split mid-text, so join with ""
+        if isinstance(content, str):
+            chunks.append(content)
+        else:
+            chunks.extend(getattr(part, "text", None) or "" for part in content)
+    joined = "".join(chunks)
+    if joined.strip():
+        return joined
     out = getattr(interaction, "output_text", None)
     if out:
         return out
-    steps = getattr(interaction, "steps", None) or []
-    chunks: list[str] = []
-    for step in steps:
-        if getattr(step, "type", "") == "model_output":
-            text = getattr(step, "text", None) or getattr(step, "content", None)
-            if isinstance(text, str) and text.strip():
-                chunks.append(text)
-    if chunks:
-        return "\n\n".join(chunks)
     outputs = getattr(interaction, "outputs", None) or []
     if outputs and getattr(outputs[-1], "text", None):
         return outputs[-1].text
