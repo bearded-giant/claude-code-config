@@ -212,3 +212,7 @@ Worktrees: giant-tooling layout (`~/dev/giant-tooling/git-worktrees/`): bare rep
 
 ## Concise Output Rules
 Question: 1-2 sentences + up to 5 bullets. Analysis: max 2 short paragraphs + up to 5 summary bullets. Pros and cons: 3-4 sentence summary + table (not lists). Workspace docs: same (full rules: `workspace-rules` skill).
+
+## External Model Delegation (Gemini 4 Bridge)
+- For heavy multi-file refactors, architecture reviews, or security audits, delegate to the `gemini-neon` subagent (synchronous, 1M context) using `@path` file refs.
+- For stalled/long-horizon debugging or >64K-token specs, delegate asynchronously to `gemini-carbon` and read `.giantmem/gemini-handoffs/<id>.md` on completion.

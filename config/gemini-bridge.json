@@ -1,0 +1,79 @@
+{
+  "enabled": true,
+  "backend": "ai_studio",
+  "vertex": {
+    "project": "",
+    "location": "global"
+  },
+  "allowed_repo_globs": [
+    "~/dev/*",
+    "~/dotfiles",
+    "~/dotfiles/*"
+  ],
+  "blocked_path_patterns": [
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*secret*",
+    "*credential*",
+    "*token*",
+    "id_rsa*",
+    "id_ed25519*"
+  ],
+  "system_instructions": {
+    "enabled": true,
+    "global_files": [
+      "CLAUDE.md"
+    ],
+    "repo_files": [
+      "AGENTS.md",
+      "CLAUDE.md"
+    ],
+    "max_bytes": 65536
+  },
+  "context_packer": {
+    "enabled": true,
+    "max_total_bytes": 1500000,
+    "max_single_file_bytes": 250000
+  },
+  "cache": {
+    "enabled": true,
+    "ttl_hours": 24
+  },
+  "models": {
+    "neon": {
+      "id": "gemini-4-neon",
+      "thinking_level": "high",
+      "allowed_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "max_output_tokens": 65536,
+      "mode": "sync",
+      "timeout_sec": 210
+    },
+    "carbon": {
+      "id": "gemini-4-carbon",
+      "thinking_level": "high",
+      "allowed_thinking_levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "max_output_tokens": 32768,
+      "mode": "async_background",
+      "poll_interval_sec": 10,
+      "timeout_sec": 1200
+    }
+  },
+  "auto_delegate": {
+    "enabled": false,
+    "min_estimated_tokens": 60000,
+    "default_model": "neon"
+  },
+  "tmux_notify": true
+}

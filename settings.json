@@ -210,6 +210,11 @@
             "type": "command",
             "command": "python3 ~/.claude/hooks/agent_model_default.py",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/.venv/bin/python ~/.claude/hooks/gemini_delegate.py",
+            "timeout": 240
           }
         ]
       },
