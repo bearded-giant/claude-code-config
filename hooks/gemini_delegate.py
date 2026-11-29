@@ -397,7 +397,8 @@ def main() -> None:
         "store": True,
         "generation_config": gen_config,
     }
-    if system_instruction and not prev_interaction_id:
+    # previous_interaction_id carries history only; system_instruction must ride every turn
+    if system_instruction:
         create_kwargs["system_instruction"] = system_instruction
     if prev_interaction_id:
         create_kwargs["previous_interaction_id"] = prev_interaction_id
