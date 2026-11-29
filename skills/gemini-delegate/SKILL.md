@@ -12,7 +12,7 @@ Use this skill when a task benefits from Gemini 4's unified 1M-token context win
 | Tier | Subagent / Tag | Execution | Best For |
 | :--- | :--- | :--- | :--- |
 | **Neon** | `subagent_type: "gemini-neon"` or `[gemini:neon]` | **Sync** (default `high`; optional `[gemini:neon:xhigh]`) | Multi-file refactoring plans, large-repo architecture reviews, security/race-condition audits, root-cause analysis across 5+ files. |
-| **Carbon** | `subagent_type: "gemini-carbon"` or `[gemini:carbon]` | **Async background** (`high`, output capped at 32K tokens; Neon allows 64K) | Hardest long-horizon bugs where Claude or Neon stalled, formal/algorithmic proofs, exhaustive migration specs. |
+| **Carbon** | `subagent_type: "gemini-carbon"` or `[gemini:carbon]` | **Async background** (`high`, server-managed long decode up to 128K output tokens) | Hardest long-horizon bugs where Claude or Neon stalled, formal/algorithmic proofs, exhaustive migration specs. |
 
 ## Prompting Rules for Maximum Cache Hits & Quality
 

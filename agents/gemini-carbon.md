@@ -1,6 +1,6 @@
 ---
 name: gemini-carbon
-description: Dispatches long-horizon debugging, formal/algorithmic design, and deep architectural synthesis asynchronously to Gemini 4 Carbon (background; 1M-token input, 32K-token output) via the PreToolUse bridge hook.
+description: Dispatches long-horizon debugging, formal/algorithmic design, and deep architectural synthesis asynchronously to Gemini 4 Carbon (background; 1M-token input, server-managed long decode up to 128K output tokens) via the PreToolUse bridge hook.
 tools: Read, Grep, Glob
 ---
 
