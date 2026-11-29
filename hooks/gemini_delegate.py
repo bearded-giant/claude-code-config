@@ -24,6 +24,8 @@ CONFIG_PATH = pathlib.Path(
 ).expanduser()
 POLL_SCRIPT = CLAUDE_DIR / "scripts" / "gemini_poll.py"
 STATE_FILE = CLAUDE_DIR / "state" / "gemini-jobs.json"
+OFF_DIR = CLAUDE_DIR / "state" / "gemini-off"
+TOGGLE_RE = re.compile(r"^/gemini(?:\s+(on|off))?\s*$", re.IGNORECASE)
 
 TAG_RE = re.compile(
     r"\[gemini:(neon|carbon)(?::(low|medium|high|xhigh))?\]", re.IGNORECASE
@@ -268,11 +270,38 @@ def detect_route(
     return None, None
 
 
+def off_marker(session_id: str) -> pathlib.Path:
+    return OFF_DIR / (re.sub(r"[^A-Za-z0-9_-]", "", session_id or "") or "global")
+
+
+def on_prompt(payload: dict[str, Any]) -> None:
+    marker = off_marker(payload.get("session_id") or "")
+    toggle = TOGGLE_RE.match((payload.get("prompt") or "").strip())
+    if toggle and toggle.group(1):
+        if toggle.group(1).lower() == "off":
+            OFF_DIR.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        else:
+            marker.unlink(missing_ok=True)
+    if marker.exists():
+        print(
+            "GEMINI BRIDGE off for this session: do not delegate to gemini-neon or "
+            "gemini-carbon and do not use [gemini:*] tags. `/gemini on` re-enables."
+        )
+    elif toggle:
+        print("GEMINI BRIDGE on for this session.")
+
+
 def main() -> None:
     try:
         payload = json.load(sys.stdin)
     except Exception:
         sys.exit(0)
+
+    # dispatch.py runs this for UserPromptSubmit and logs SystemExit, so return here
+    if payload.get("hook_event_name") == "UserPromptSubmit":
+        on_prompt(payload)
+        return
 
     cfg = load_config()
     if not cfg or not cfg.get("enabled", False):
@@ -286,6 +315,13 @@ def main() -> None:
     tier, thinking_override = detect_route(subagent_type, prompt, cfg)
     if not tier:
         sys.exit(0)  # Not a Gemini delegation; let Claude Code execute normally.
+
+    if off_marker(payload.get("session_id") or "").exists():
+        emit_decision(
+            "deny",
+            "[GEMINI BRIDGE OFF for this session] Run this as a Claude subagent: drop "
+            "[gemini:*] tags and use a non-gemini subagent_type. `/gemini on` re-enables.",
+        )
 
     # Enterprise governance gate
     if not repo_allowed(cwd, cfg.get("allowed_repo_globs", [])):

@@ -295,7 +295,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ~/.claude/hooks/dispatch.py standing_constraints giantmem_recall auto_mode session_label",
+            "command": "python3 ~/.claude/hooks/dispatch.py standing_constraints giantmem_recall auto_mode session_label gemini_delegate",
             "timeout": 10
           },
           {

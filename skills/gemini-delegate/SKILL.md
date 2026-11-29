@@ -22,3 +22,4 @@ Use this skill when a task benefits from Gemini 4's unified 1M-token context win
 4. **Ask for structured, actionable output:** Request unified diffs, exact file/line citations, or step-by-step patch plans that Claude Code can immediately verify and apply.
 5. **Chain multi-turn work:** When following up on a previous Gemini output, include `[gemini:continue:<interaction_id>]` in the prompt so the Interactions API reuses server-side state and cached prefixes.
 6. **Handling Carbon async jobs:** After dispatching `gemini-carbon`, do not busy-wait. Continue other tasks or tell the user the job ID and handoff path (`.giantmem/gemini-handoffs/<id>.md`). Check status with `python3 ~/.claude/scripts/gemini_status.py`.
+7. **Session off switch:** `/gemini off` turns the bridge off for the current session only (routed calls are denied back to Claude and a reminder rides every prompt); `/gemini on` re-enables. While off, use Claude subagents.

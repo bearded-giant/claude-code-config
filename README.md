@@ -72,7 +72,7 @@ Optional: fzf (interactive search picker), bat (search previews)
 
 ## Hook Pipeline
 
-All hooks are Python (stdlib only) except statusline (Node.js) and `claude_tmux_state.sh` (bash, since it runs on every tool call). Configured in `settings.json`.
+All hooks are Python (stdlib only) except statusline (Node.js), `claude_tmux_state.sh` (bash, since it runs on every tool call), and `gemini_delegate.py`, whose PreToolUse side runs from a uv venv at `~/.claude/.venv` holding `google-genai` (`requirements-gemini-bridge.txt`). Configured in `settings.json`.
 
 | Event | Hook | Purpose |
 |-------|------|---------|
@@ -95,6 +95,7 @@ All hooks are Python (stdlib only) except statusline (Node.js) and `claude_tmux_
 | PostToolUse | `code_comment_nudge.py` | Flags comment shapes CLAUDE.md forbids in non-test `.py` — 2+ line comment blocks, docstrings, banners, ticket refs |
 | PreToolUse | `artifact_gate.py` | Blocks an `Artifact` publish whose page lacks a visible `Rev N · YYYY-MM-DD HH:MM` stamp or carries a changelog-shaped heading (`claude-artifact` skill) |
 | PreToolUse | `agent_model_default.py` | Gives `Explore` agents `model: haiku` and `general-purpose` agents `model: sonnet` when the call passes no model, since both otherwise inherit the session model and built-in Explore ignores `CLAUDE_CODE_SUBAGENT_MODEL` |
+| PreToolUse, UserPromptSubmit | `gemini_delegate.py` | Sends `gemini-neon` (sync) and `gemini-carbon` (background, with `scripts/gemini_poll.py`) Agent calls, or any agent prompt tagged `[gemini:neon]` / `[gemini:carbon]`, to Gemini 4 and returns the answer as the deny reason; only inside `allowed_repo_globs` of `config/gemini-bridge.json`. On UserPromptSubmit it handles `/gemini off` / `/gemini on`, a per-session switch that sends routed calls back to Claude and reminds the model each prompt while off |
 | PostToolUse | `greptile_rereview.py` | After a session `git push` to an MR branch in a Greptile repo, posts `@greptile review` on the GitLab MR, and `@greptileai review` on the GitHub PR (skio-org / RechargePayments origin, or a `github` twin remote), since Greptile reviews only on open |
 | PreToolUse | `guard_protected_paths.py` | Blocks writes to protected directories |
 | PreToolUse | `voice_gate.py` | Blocks MR/PR comments, thread replies, Jira comments, and Slack messages posted as the user that break `config/voice.md` (capitalized starts, first person, dashes, code outside backticks, length) |

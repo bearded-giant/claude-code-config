@@ -25,6 +25,7 @@ settings\.local\.json
 
 # referenced by repo path, not through ~/.claude
 ^/kai-local$
+^/requirements-gemini-bridge\.txt$
 ^/node_modules$
 ^/package\.json$
 ^/package-lock\.json$
