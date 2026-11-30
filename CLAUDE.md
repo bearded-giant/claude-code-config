@@ -169,7 +169,10 @@ Route by this map; never declare "no tool for X" unchecked. Deferred tools: Tool
 
 ## Agent Tool Use
 - Explore subagents in parallel when work splits into independent searches or a trace would flood main context. Work directly when a handful of tool calls finishes it; symbol usages via LSP findReferences. Never spawn a subagent only to double-check your own work.
-- Explore runs on Haiku and general-purpose on Sonnet unless the call passes `model` (`hooks/agent_model_default.py`); pass `model: "opus"` for design, wide debugging, judge work.
+- Explore runs on Haiku and general-purpose on Sonnet unless the call passes `model` (`hooks/agent_model_default.py`); pass `model: "opus"` for design, wide debugging, and judge work that needs tools.
+- Read-only judge work → `gemini-neon` (sync, 1M context), not an opus subagent: plan, design, and proposal reviews, diff reviews, architecture or security review of named files. Bridge is one-shot text with no tools: inline the diff or notes, `@relative/path` for files under the session cwd (others are skipped). Needs edits, Bash, git, a browser, or file discovery → Claude subagent. Verify its findings against code before acting on them.
+- Stalled long-horizon debugging or >64K-token specs → `gemini-carbon` (background); read `.giantmem/gemini-handoffs/<id>.md` when it lands.
+- Bridge refuses or errors (`/gemini off`, cwd outside `allowed_repo_globs`, API error) → same prompt as a Claude subagent, `model: "opus"`.
 - debugger subagent: stack traces, test failures, unexplained behavior needing a wide multi-file trace.
 - Parallel Task agents: refactors over >5 files splitting into independent chunks.
 - MUST NOT spawn agents for: single-file edits with known path; one-shot bash commands; direct Read of a file I named.
@@ -212,7 +215,3 @@ Worktrees: giant-tooling layout (`~/dev/giant-tooling/git-worktrees/`): bare rep
 
 ## Concise Output Rules
 Question: 1-2 sentences + up to 5 bullets. Analysis: max 2 short paragraphs + up to 5 summary bullets. Pros and cons: 3-4 sentence summary + table (not lists). Workspace docs: same (full rules: `workspace-rules` skill).
-
-## External Model Delegation (Gemini 4 Bridge)
-- For heavy multi-file refactors, architecture reviews, or security audits, delegate to the `gemini-neon` subagent (synchronous, 1M context) using `@path` file refs.
-- For stalled/long-horizon debugging or >64K-token specs, delegate asynchronously to `gemini-carbon` and read `.giantmem/gemini-handoffs/<id>.md` on completion.

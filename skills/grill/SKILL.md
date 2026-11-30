@@ -48,6 +48,8 @@ Org = first path segment after the host, from `git@github.com:<org>/...` or `htt
 
 Self-review (out of scope): skip Greptile preflight + run. Read `git diff <base>...HEAD` whole, plus callers and definitions of changed symbols; sweep the Review categories table as checklist; every candidate `source: self-review`. Downstream unchanged: Verification pass, scoring, matrix, auto-fix, loop. run.md + final.md say `Greptile: n/a (out of scope: <host>/<org>)`, frontmatter `reviewer: self`, `greptile_confidence: n/a`.
 
+Self-review on Neon: every full-diff self-review (out-of-scope turn 1, MR mode `greptile: none`, MR mode stale `<reviewed>..<head>`) gets its candidates from one `gemini-neon` Agent call, an independent read. Prompt: the Review categories table, the diff inline, `@<path>` for each changed file and each caller or definition you read (relative to cwd), asking for `file:line | category | problem | failure scenario` per candidate. Each candidate `source: self-review`; the Verification pass refutes it like any other. Bridge refuses or errors (`/gemini off`, cwd outside `allowed_repo_globs`, API error) → self-review it yourself. run.md says `self-review: neon` or `self-review: claude`. Turn N>1 fix-hunk self-review stays yours.
+
 In scope + Greptile unavailable (not installed, signed out, repo not connected, review failed) → stop and report per Preflight. Self-review is the out-of-scope path, never a fallback.
 
 ## Greptile review

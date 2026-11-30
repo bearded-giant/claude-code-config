@@ -1,6 +1,6 @@
 ---
 name: gemini-neon
-description: Delegates complex multi-file analysis, architecture reviews, security audits, and heavy refactoring plans synchronously to Gemini 4 Neon via the PreToolUse bridge hook.
+description: Read-only judge pass on Gemini 4 Neon (sync, 1M context) via the PreToolUse bridge hook. Use instead of an opus subagent for plan, design, and proposal reviews, diff reviews, and architecture or security review of named files. One-shot text with no tool use; inline the diff or notes and @relative/path files under the session cwd; work that needs edits, Bash, git, or file discovery stays on Claude.
 tools: Read, Grep, Glob
 ---
 
