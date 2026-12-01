@@ -382,7 +382,8 @@ def common_dir(root: str) -> str:
         )
         if out.returncode == 0:
             common = out.stdout.strip()
-    return common
+    # a submodule's git dir sits in the superproject's .git/modules, whose parent names nothing
+    return "" if f"{os.sep}.git{os.sep}modules{os.sep}" in common else common
 
 
 def project(root: str) -> str:

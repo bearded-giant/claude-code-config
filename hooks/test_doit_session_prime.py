@@ -321,6 +321,30 @@ def path_cases(tmp):
         vars(mod).update(VAULT_NAMES=saved)
     assert mod.vault_project(repo) == "mirror"
     shutil.rmtree(repo)
+    # a submodule is its own project, not "modules" from the superproject's .git/modules
+    sub_src = os.path.join(tmp, "monitor-src")
+    git("init", "-q", sub_src)
+    git("-C", sub_src, "commit", "-q", "--allow-empty", "-m", "x")
+    sup = os.path.join(tmp, "tools")
+    git("init", "-q", sup)
+    git(
+        "-C",
+        sup,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        sub_src,
+        "monitor",
+    )
+    sub = os.path.join(sup, "monitor")
+    assert mod.project(sub) == "monitor", mod.project(sub)
+    assert mod.list_name(sub) == "monitor"
+    assert mod.worktree_name(sub) is None
+    assert mod.project(sup) == "tools"
+    shutil.rmtree(sup)
+    shutil.rmtree(sub_src)
 
 
 def sync_cases(tmp):
