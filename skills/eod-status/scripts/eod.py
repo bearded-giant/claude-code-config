@@ -69,6 +69,8 @@ SECTIONS = [
 BULLET = "\u2022 "
 EMPTY = BULLET + "Nothing new here"
 STATUS_WORDS = re.compile(r"\b(deployed|merged|closed|handled)\b", re.IGNORECASE)
+INTERNAL_REPOS = ("dotfiles", "claude-code-config")
+INTERNAL_WORDS = re.compile(r"\b(dotfiles|claude[- ]code[- ]config)\b", re.IGNORECASE)
 SESSION_LINE = re.compile(r"^- (\d\d:\d\d) (\S+)")
 LINK_LINE = re.compile(r"^- (\d\d:\d\d) (.*?)(?: · s:\w+)?$")
 VAULT_LINK = re.compile(r"\[\[([^\]|]+)")
@@ -315,6 +317,15 @@ def approvers(mr: dict) -> list[str]:
     ]
 
 
+def internal_ref(ref: str) -> bool:
+    return re.split(r"[!#]", ref)[0].rsplit("/", 1)[-1] in INTERNAL_REPOS
+
+
+def internal_link(link: str, doc: Path | None) -> bool:
+    label = link.rsplit(" · ", 1)[-1] if " · " in link else ""
+    return label in INTERNAL_REPOS or bool(doc and set(INTERNAL_REPOS) & set(doc.parts))
+
+
 def gitlab_mrs(query: str, since: datetime) -> list[dict]:
     out = subprocess.run(
         [
@@ -344,6 +355,7 @@ def my_mrs(since: datetime) -> list[dict]:
             "approved_by": approvers(mr) if mr["state"] == "opened" else [],
         }
         for mr in gitlab_mrs(f"author_username={CFG['gitlab_user']}", since)
+        if not internal_ref(mr["references"]["full"])
     ]
 
 
@@ -358,6 +370,7 @@ def my_reviews(since: datetime) -> list[dict]:
         }
         for mr in gitlab_mrs(f"reviewer_username={CFG['gitlab_user']}", since)
         if mr["author"]["username"] != CFG["gitlab_user"]
+        and not internal_ref(mr["references"]["full"])
     ]
 
 
@@ -392,6 +405,7 @@ def github_prs(since: datetime) -> list[dict]:
                 "url": pr["url"],
             }
             for pr in json.loads(out.stdout)
+            if not internal_ref(pr["repository"]["nameWithOwner"])
         ]
     return rows
 
@@ -435,7 +449,9 @@ def claude_day(text: str, day: date, since: datetime) -> list[str]:
     sessions = Counter(
         m.group(2)
         for line in section(text, "## CLAUDE SESSIONS")
-        if (m := SESSION_LINE.match(line)) and in_window(m.group(1))
+        if (m := SESSION_LINE.match(line))
+        and in_window(m.group(1))
+        and m.group(2) not in INTERNAL_REPOS
     )
     out = []
     if sessions:
@@ -447,10 +463,12 @@ def claude_day(text: str, day: date, since: datetime) -> list[str]:
         m = LINK_LINE.match(line)
         if not m or not in_window(m.group(1)):
             continue
-        entry = f"- {m.group(1)} {m.group(2)}"
-        if not m.group(2).startswith("artifact") and (
-            snippet := excerpt(linked_doc(m.group(2)))
-        ):
+        link = m.group(2)
+        doc = None if link.startswith("artifact") else linked_doc(link)
+        if internal_link(link, doc):
+            continue
+        entry = f"- {m.group(1)} {link}"
+        if snippet := excerpt(doc):
             entry += f"\n  excerpt: {snippet}"
         out.append(entry)
     return out
@@ -703,8 +721,19 @@ def draft(prompt: str) -> dict:
     return result
 
 
+def internal_errors(message: str) -> list[str]:
+    found = sorted({m.lower() for m in INTERNAL_WORDS.findall(message)})
+    if not found:
+        return []
+    return [f"internal tooling ({', '.join(found)}) never goes in the update: drop it"]
+
+
 def draft_errors(result: dict, first_line: str) -> tuple[list[str], list[str]]:
-    hard = validate(result["message"], first_line) + evidence_errors(result)
+    hard = (
+        validate(result["message"], first_line)
+        + evidence_errors(result)
+        + internal_errors(result["message"])
+    )
     return hard, voice_errors(result["message"])
 
 
@@ -905,6 +934,7 @@ def main() -> int:
                     since.astimezone(ET).date() - timedelta(days=1)
                 ).isoformat(),
                 "lessons": lessons.strip() or "(none yet)",
+                "internal": " and ".join(INTERNAL_REPOS),
                 "mrs": json.dumps(mrs, indent=1),
                 "reviews": as_json(soft("gitlab reviews", my_reviews, since)),
                 "github": as_json(soft("github", github_prs, since)),

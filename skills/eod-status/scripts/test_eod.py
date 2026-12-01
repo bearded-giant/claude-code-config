@@ -435,6 +435,109 @@ def test_claude_activity_windows_and_excerpts(monkeypatch, tmp_path):
     assert "s:1f632bc7" not in text
 
 
+@pytest.mark.parametrize(
+    "ref, internal",
+    [
+        ("bryan.grimes/claude-code-config!3", True),
+        ("bearded-giant/dotfiles#12", True),
+        ("bearded-giant/dotfiles", True),
+        ("engineering/customcheckout!9", False),
+        ("RechargePayments/ai-platform#40", False),
+        ("bearded-giant/dotfiles-extra#1", False),
+    ],
+)
+def test_internal_ref(ref, internal):
+    assert eod.internal_ref(ref) is internal
+
+
+def test_gitlab_and_github_drop_internal_repos(monkeypatch):
+    monkeypatch.setattr(
+        eod,
+        "gitlab_mrs",
+        lambda query, since: [
+            mr("eng/cc!1", "pat.doe"),
+            mr("pat.doe/claude-code-config!2", "pat.doe"),
+            mr("sam/dotfiles!3", "sam"),
+            mr("eng/auth!4", "sam"),
+        ],
+    )
+    monkeypatch.setattr(eod, "approvers", lambda m: [])
+    assert [r["ref"] for r in eod.my_mrs(utc(2026, 10, 20))] == [
+        "eng/cc!1",
+        "eng/auth!4",
+    ]
+    assert [r["ref"] for r in eod.my_reviews(utc(2026, 10, 20))] == ["eng/auth!4"]
+
+    def fake_run(cmd, **kwargs):
+        prs = [
+            {
+                "number": n,
+                "title": repo,
+                "url": f"https://github.com/{repo}/pull/{n}",
+                "state": "open",
+                "repository": {"nameWithOwner": repo},
+                "isDraft": False,
+            }
+            for n, repo in (
+                (1, "bearded-giant/dotfiles"),
+                (2, "bearded-giant/claude-code-config"),
+                (3, "RechargePayments/ai-platform"),
+            )
+        ]
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(prs), "")
+
+    monkeypatch.setattr(eod.subprocess, "run", fake_run)
+    refs = {r["ref"] for r in eod.github_prs(utc(2026, 10, 20))}
+    assert refs == {"RechargePayments/ai-platform#3"}
+
+
+INTERNAL_DAILY = """## CLAUDE SESSIONS
+
+- 16:05 dotfiles · tmux dotfiles claude:main · `cd /d && claude --resume a`
+- 16:10 claude-code-config · `cd /c && claude --resume b`
+- 16:20 auth-multi · tmux auth:1 · `cd /y && claude --resume c`
+
+---
+
+## CLAUDE LINKS
+
+- 16:21 vault [[gemini-bridge]] · claude-code-config · s:aaaa1111
+- 16:22 handoff [handoff]({handoff}) · bryan · s:bbbb2222
+- 16:23 artifact [Bridge](https://claude.ai/artifact/x) · dotfiles · s:cccc3333
+- 16:24 vault [[auth-flow]] · auth · s:dddd4444
+"""
+
+
+def test_claude_activity_drops_internal_tooling(monkeypatch, tmp_path):
+    vault = tmp_path / "vault"
+    (vault / "daily").mkdir(parents=True)
+    (vault / "areas/auth").mkdir(parents=True)
+    (vault / "areas/auth/auth-flow.md").write_text("token refresh moves to the edge.\n")
+    handoff = vault / "areas/dotfiles/handoffs/main.md"
+    handoff.parent.mkdir(parents=True)
+    handoff.write_text("tmux chip rework.\n")
+    (vault / "daily/2026-10-21.md").write_text(INTERNAL_DAILY.format(handoff=handoff))
+    monkeypatch.setattr(eod, "VAULT", vault)
+    text = eod.claude_activity(
+        datetime(2026, 10, 21, 15, tzinfo=eod.ET), date(2026, 10, 21)
+    )
+    assert "- workstreams (session count): auth-multi x1\n" in text
+    assert "16:24 vault [[auth-flow]] · auth" in text
+    for leak in ("dotfiles", "claude-code-config", "gemini-bridge", "tmux chip"):
+        assert leak not in text, leak
+
+
+def test_compose_rejects_internal_tooling(monkeypatch):
+    leaky = SENT.replace("• eod status: ported", "• dotfiles: ported")
+    calls, run = drafts(leaky, leaky)
+    monkeypatch.setattr(eod, "run_claude", run)
+    with pytest.raises(RuntimeError, match="internal tooling"):
+        eod.compose("PROMPT")
+    assert "internal tooling (dotfiles)" in calls[1]
+    assert eod.internal_errors("tweaked my Claude Code config") != []
+    assert eod.internal_errors(SENT) == []
+
+
 def test_claude_activity_empty(monkeypatch, tmp_path):
     monkeypatch.setattr(eod, "VAULT", tmp_path)
     assert "no Claude activity" in eod.claude_activity(

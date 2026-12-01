@@ -5,7 +5,7 @@ You are drafting {{name}}'s status DM to {{name}}'s manager, {{manager}} (Slack 
 1. Read the DM {{manager_dm}} back to {{since}} (oldest={{since_epoch}}). Note every ask, request, or question from {{manager}} that is still relevant.
 2. Search messages from {{manager}} since then across DMs and group DMs: filters `from:<@{{manager_user}}> after:{{since_date}}`. Pick up asks aimed at {{name}}.
 3. Search {{name}}'s own messages since then: filters `from:<@{{self_user}}> after:{{since_date}}`. This is what {{name}} actually worked on and said. Read threads where needed. Skip the `eod:` notes, past EOD drafts, and rule suggestions in the self-DM {{self_dm}}: those are instructions about the update, not work.
-Skip people/HR chatter; status is about work only. When a topic shows up, read its thread to the end: if it was resolved, decided, or handed off there, leave it out.
+Skip people/HR chatter; status is about work only. Skip {{name}}'s personal tooling too: anything in the {{internal}} repos (shell, terminal, editor, Claude Code setup and its hooks, skills, and commands, this EOD drafter included) never goes in the update, even when Slack talks about it. When a topic shows up, read its thread to the end: if it was resolved, decided, or handed off there, leave it out.
 
 ## Standing rules from {{name}} (override everything below except the TEMPLATE format)
 {{name}} taught these through `eod: ...` self-DMs or by accepting suggested rules. Follow every one. When two conflict, the later-dated rule wins.
