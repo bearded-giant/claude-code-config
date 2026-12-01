@@ -25,7 +25,8 @@ CONFIG_PATH = pathlib.Path(
 POLL_SCRIPT = CLAUDE_DIR / "scripts" / "gemini_poll.py"
 STATE_FILE = CLAUDE_DIR / "state" / "gemini-jobs.json"
 OFF_DIR = CLAUDE_DIR / "state" / "gemini-off"
-TOGGLE_RE = re.compile(r"^/gemini(?:\s+(on|off))?\s*$", re.IGNORECASE)
+MODE_DIR = CLAUDE_DIR / "state" / "gemini-mode"
+TOGGLE_RE = re.compile(r"^/gemini(?:\s+(on|off|neon|carbon))?\s*$", re.IGNORECASE)
 
 TAG_RE = re.compile(
     r"\[gemini:(neon|carbon)(?::(low|medium|high|xhigh))?\]", re.IGNORECASE
@@ -270,26 +271,49 @@ def detect_route(
     return None, None
 
 
+def session_file(base: pathlib.Path, session_id: str) -> pathlib.Path:
+    return base / (re.sub(r"[^A-Za-z0-9_-]", "", session_id or "") or "global")
+
+
 def off_marker(session_id: str) -> pathlib.Path:
-    return OFF_DIR / (re.sub(r"[^A-Za-z0-9_-]", "", session_id or "") or "global")
+    return session_file(OFF_DIR, session_id)
 
 
 def on_prompt(payload: dict[str, Any]) -> None:
-    marker = off_marker(payload.get("session_id") or "")
+    sid = payload.get("session_id") or ""
+    marker, mode = off_marker(sid), session_file(MODE_DIR, sid)
     toggle = TOGGLE_RE.match((payload.get("prompt") or "").strip())
-    if toggle and toggle.group(1):
-        if toggle.group(1).lower() == "off":
-            OFF_DIR.mkdir(parents=True, exist_ok=True)
-            marker.touch()
-        else:
-            marker.unlink(missing_ok=True)
+    arg = (toggle.group(1) or "").lower() if toggle else ""
+    if arg:
+        marker.unlink(missing_ok=True)
+        mode.unlink(missing_ok=True)
+    if arg == "off":
+        OFF_DIR.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+    elif arg in ("neon", "carbon"):
+        MODE_DIR.mkdir(parents=True, exist_ok=True)
+        mode.write_text(arg, encoding="utf-8")
     if marker.exists():
         print(
             "GEMINI BRIDGE off for this session: do not delegate to gemini-neon or "
             "gemini-carbon and do not use [gemini:*] tags. `/gemini on` re-enables."
         )
+    elif mode.exists():
+        tier = mode.read_text(encoding="utf-8").strip()
+        print(
+            f"GEMINI MODE {tier} for this session: Gemini {tier} does each task's work "
+            "in place of you or a Claude subagent; you keep scoping, git, verification, "
+            f"and the report. Review or analysis: `gemini-{tier}` Agent. Code change: "
+            f'`gemini -p "<task>" -m gemini-4-{tier} --approval-mode yolo --skip-trust` '
+            "via background Bash in the session cwd, no edits of yours while it runs, "
+            "then review `git diff` and rerun the tests. `/gemini on` hands work back "
+            "to Claude."
+        )
     elif toggle:
-        print("GEMINI BRIDGE on for this session.")
+        print(
+            "GEMINI BRIDGE on for this session: work stays on Claude unless a prompt "
+            "names Gemini."
+        )
 
 
 def main() -> None:
