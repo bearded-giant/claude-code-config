@@ -444,6 +444,10 @@ def test_claude_activity_windows_and_excerpts(monkeypatch, tmp_path):
         ("engineering/customcheckout!9", False),
         ("RechargePayments/ai-platform#40", False),
         ("bearded-giant/dotfiles-extra#1", False),
+        ("bearded-giant/doit#7", True),
+        ("bryan.grimes/giant-tooling!2", True),
+        ("bryan.grimes/gitlab-tools!5", True),
+        ("bearded-giant/jira-tui#1", True),
     ],
 )
 def test_internal_ref(ref, internal):
@@ -535,7 +539,11 @@ def test_compose_rejects_internal_tooling(monkeypatch):
         eod.compose("PROMPT")
     assert "internal tooling (dotfiles)" in calls[1]
     assert eod.internal_errors("tweaked my Claude Code config") != []
+    for text in ("doit chip", "do-it.nvim board", "giantmem search", "jira tui keys"):
+        assert eod.internal_errors(text) != [], text
+    assert "gitlab monitor" in eod.internal_errors("fixed gitlab monitor polling")[0]
     assert eod.internal_errors(SENT) == []
+    assert eod.internal_errors("gitlab MR for the auth service") == []
 
 
 def test_claude_activity_empty(monkeypatch, tmp_path):

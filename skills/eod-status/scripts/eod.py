@@ -69,8 +69,23 @@ SECTIONS = [
 BULLET = "\u2022 "
 EMPTY = BULLET + "Nothing new here"
 STATUS_WORDS = re.compile(r"\b(deployed|merged|closed|handled)\b", re.IGNORECASE)
-INTERNAL_REPOS = ("dotfiles", "claude-code-config")
-INTERNAL_WORDS = re.compile(r"\b(dotfiles|claude[- ]code[- ]config)\b", re.IGNORECASE)
+INTERNAL_REPOS = (
+    "dotfiles",
+    "claude-code-config",
+    "doit",
+    "do-it.nvim",
+    "giant-tooling",
+    "giantmem",
+    "jira-tui",
+    "gitlab-tools",
+    "gitlab-monitor",
+)
+INTERNAL_WORDS = re.compile(
+    r"\b("
+    + "|".join(re.escape(r).replace(r"\-", "[- ]") for r in INTERNAL_REPOS)
+    + r")\b",
+    re.IGNORECASE,
+)
 SESSION_LINE = re.compile(r"^- (\d\d:\d\d) (\S+)")
 LINK_LINE = re.compile(r"^- (\d\d:\d\d) (.*?)(?: · s:\w+)?$")
 VAULT_LINK = re.compile(r"\[\[([^\]|]+)")
@@ -934,7 +949,7 @@ def main() -> int:
                     since.astimezone(ET).date() - timedelta(days=1)
                 ).isoformat(),
                 "lessons": lessons.strip() or "(none yet)",
-                "internal": " and ".join(INTERNAL_REPOS),
+                "internal": ", ".join(INTERNAL_REPOS),
                 "mrs": json.dumps(mrs, indent=1),
                 "reviews": as_json(soft("gitlab reviews", my_reviews, since)),
                 "github": as_json(soft("github", github_prs, since)),
