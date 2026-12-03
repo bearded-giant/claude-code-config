@@ -1,6 +1,6 @@
 ---
-description: Auto-address open review threads on the MR or PR for the CURRENT worktree branch, GitLab or GitHub (orgs skio-org, RechargePayments). Scoped to one MR — the one whose source branch == current branch. Idempotent — safe to /loop inside a worktree. Trigger phrases - "babysit this MR", "babysit this PR", "address review comments", "/babysit", or invoked via `/loop 5m /babysit`. Ends its own loop once the pipeline or checks are green and, on Greptile MRs, Greptile has reviewed the head; on `babysit-merge` repos it squash-merges the PR itself.
-argument-hint: "[worktree path]"
+description: Auto-address open review threads on the MR or PR for the CURRENT worktree branch, or the MR/PR at a given URL, GitLab or GitHub. Scoped to one MR — the one whose source branch == the worktree's branch. Idempotent — safe to /loop inside a worktree. Trigger phrases - "babysit this MR", "babysit this PR", "babysit <mr url>", "address review comments", "/babysit", or invoked via `/loop 5m /babysit`. Ends its own loop once the pipeline or checks are green and, on Greptile MRs, Greptile has reviewed the head; on `babysit-merge` repos it squash-merges the PR itself.
+argument-hint: "[worktree path | MR/PR url]"
 allowed-tools: Bash, Read, Edit, Write, Grep, Glob, Skill, ToolSearch, ScheduleWakeup, CronList, CronDelete
 model: sonnet
 ---
@@ -11,12 +11,21 @@ Address open review comments on the MR or PR for **this** worktree's branch. "MR
 
 This command is worktree-scoped by design. One loop handles exactly one MR — the one matching the current branch of its worktree.
 
-Argument: `$ARGUMENTS` (optional worktree path). Given → start every Bash call with `cd <path> &&`, so one session can loop several MRs across repos (`/loop 5m /babysit <path>` per MR). Empty → the session cwd.
+Argument: `$ARGUMENTS`, optional: a worktree path or an MR/PR URL. Empty → the session cwd.
+
+- Path → start every Bash call with `cd <path> &&`, so one session can loop several MRs across repos (`/loop 5m /babysit <path>` per MR).
+- URL (`https://<gitlab host>/<group/project>/-/merge_requests/<iid>`, `https://github.com/<o>/<r>/pull/<n>`) → resolve it to a worktree at the start of every run, then treat that worktree as the path:
+  1. Branch and state: `glab mr view <iid> -R <group/project> -F json` → `source_branch`, `state` (GitHub: `gh pr view <url> --json headRefName,state`).
+  2. Checkout: the `~/.claude/config/repos.csv` row whose origin is the URL's project, matched on host + project path (ssh or https form, `.git` dropped): `git -C <path> remote get-url origin`, or `git --git-dir=<path>/.bare remote get-url origin` when the path holds `.bare`. A twin row also matches on its `github` remote.
+  3. Worktree: `.bare` container → `git --git-dir=<path>/.bare worktree list --porcelain`, the entry whose `branch` is `refs/heads/<branch>`; plain clone → the clone itself, only when `git -C <path> branch --show-current` is that branch.
+  4. No row, or no worktree on the branch → exit clean: `no local worktree on <branch> for <url>`. Never clone, switch a checkout's branch, or create a worktree to get one.
+
+  Step 1 then works the URL's MR by its number instead of the branch lookup (a GitHub twin still follows the Preconditions twin rule): merged → the merged path, closed → exit clean `<ref> closed`.
 
 ## Preconditions
 
-- Host from `git remote get-url origin`: `gitlab` in the host → GitLab; `github.com` with org `skio-org` or `RechargePayments` → GitHub; anything else (personal GitHub, no remote) → skip + log `no reviewable remote`
-- GitHub twin (CLAUDE.md `## Repo Map`: repos.csv note `github twin`, remote `github` to a `skio-org` / `RechargePayments` repo) with an open PR for `$BRANCH` → this run works the GitHub PR (threads, approval, checks) and reads only the pipeline from the GitLab MR, when one exists (`merge: github` twins open none). No open PR there → the origin path as usual, except a `merge: github` twin, which takes the GitHub path for every step (the merged row included), with owner/repo from the `github` remote. A repo whose origin is GitHub takes the plain GitHub path
+- Host from `git remote get-url origin`: `gitlab` in the host → GitLab; `github.com` → GitHub, except owner `bearded-giant` (personal repos open no PR); anything else (personal GitHub, no remote) → skip + log `no reviewable remote`
+- GitHub twin (CLAUDE.md `## Repo Map`: repos.csv note `github twin`, remote `github`) with an open PR for `$BRANCH` → this run works the GitHub PR (threads, approval, checks) and reads only the pipeline from the GitLab MR, when one exists (`merge: github` twins open none). No open PR there → the origin path as usual, except a `merge: github` twin, which takes the GitHub path for every step (the merged row included), with owner/repo from the `github` remote. A repo whose origin is GitHub takes the plain GitHub path
 - `glab auth status` (GitLab) or `gh auth status` (GitHub) succeeds (skip + log if not)
 - GitHub owner/repo = the origin URL path minus `.git` (`skio-org/frost`); every `gh` call below takes `-R <o/r>`
 - Current branch is **not** `main` / `master` / `stage` — if it is, exit clean with `not on a feature branch — nothing to babysit`
@@ -169,7 +178,7 @@ gh api graphql -f query='{ repository(owner:"<o>", name:"<r>") { pullRequest(num
 
    **Stop loop** (deferred tools, load via ToolSearch first):
    - dynamic `/loop /babysit` → `ScheduleWakeup` with `stop: true` instead of the next wakeup.
-   - interval `/loop <n> /babysit` → `CronList`, then `CronDelete` the job whose prompt is this run's invocation (`/babysit` or `/babysit <path>`), never another path's job.
+   - interval `/loop <n> /babysit` → `CronList`, then `CronDelete` the job whose prompt is this run's invocation (`/babysit`, `/babysit <path>`, or `/babysit <url>`), never another path's or URL's job.
    - one-shot `/babysit` → nothing to stop; report the state.
 
    Dynamic loop cadence: working/greptile due/waiting → 300s; sign-off → 1800s.

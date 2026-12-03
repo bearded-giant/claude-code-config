@@ -95,6 +95,8 @@ Makes the links a turn created land where the user sees them. It reads the turn 
 
 Each new link opens once per session in the browser (macOS `open`). The hook then blocks the stop once when a link is missing from the last 12 non-empty lines of the final message, listing each as `<repo>!N <url>`, `<repo>#N <url>`, or `<kind> dashboard <url>`. A link that reached those last lines once is marked delivered and never demanded again. State lives in `/tmp/claude-created-links/<session>.json` (`opened`, `delivered`).
 
+Every MR/PR gets babysat (CLAUDE.md git_rules), so the same block also fires when the turn opened an MR/PR (personal `bearded-giant` repos aside) and its main transcript holds no babysit start: a `Skill`, `CronCreate`, or `ScheduleWakeup` call whose input names `babysit`. One start covers every MR the turn opened. Subagent transcripts count for created MRs, not for starts, since the loop has to run in the main session.
+
 Skips `claude -p` children and `stop_hook_active` stops (a blocked report goes through on the second stop; opening still runs). `CREATED_LINKS_GATE=off` disables it. Tests: `python3 hooks/test_created_links_gate.py`.
 
 ## auto_mode.py

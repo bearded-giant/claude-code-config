@@ -24,6 +24,8 @@ DASHBOARD_TOOL = re.compile(
     r"(splunk|chronosphere|newrelic)_(?:create|put|update)_dashboard$"
 )
 ANY_URL = re.compile(r"https://[^\s\"'<>)\]}]+")
+BABYSIT_TOOLS = {"Skill", "CronCreate", "ScheduleWakeup"}
+PERSONAL_PR = re.compile(r"https://github\.com/bearded-giant/")
 NOT_A_PROMPT = (
     "<task-notification",
     "<teammate-message",
@@ -147,7 +149,7 @@ def read_turn(path):
 
 def scan_records(records, seen_before):
     uses, created, final = {}, [], []
-    needs_link = armed = False
+    needs_link = armed = babysat = False
     for rec in records:
         kind = rec.get("type")
         content = (rec.get("message") or {}).get("content")
@@ -159,6 +161,10 @@ def scan_records(records, seen_before):
                     continue
                 if b.get("type") == "tool_use":
                     uses[b.get("id")] = (b.get("name") or "", b.get("input") or {})
+                    if b.get("name") in BABYSIT_TOOLS and "babysit" in json.dumps(
+                        b.get("input")
+                    ):
+                        babysat = True
                     if armed:
                         created.extend(chrono_links(json.dumps(b.get("input"))))
                 elif b.get("type") == "text":
@@ -193,7 +199,7 @@ def scan_records(records, seen_before):
             and r.get("prUrl")
             and r["prUrl"] not in seen_before
         )
-    return created, "\n".join(t for t in final if t)
+    return created, "\n".join(t for t in final if t), babysat
 
 
 def epoch(ts):
@@ -217,13 +223,13 @@ def subagent_records(path, start):
 def scan(path):
     path = os.path.expanduser(path)
     seen_before, records, start = read_turn(path)
-    created, final = scan_records(records, seen_before)
+    created, final, babysat = scan_records(records, seen_before)
     for sub in subagent_records(path, start):
         created.extend(scan_records(sub, set())[0])
     uniq = {}
     for label, url in created:
         uniq.setdefault(url, label)
-    return [(label, url) for url, label in uniq.items()], final
+    return [(label, url) for url, label in uniq.items()], final, babysat
 
 
 def open_url(url):
@@ -260,14 +266,23 @@ def in_tail(url, final):
     return re.search(re.escape(url) + r"(?![\w-])", tail) is not None
 
 
-def reason(missing):
+def reason(missing, unwatched):
     where = " (opened in the browser)" if sys.platform == "darwin" else ""
-    lines = "\n".join(f"  {label} {url}" for label, url in missing)
-    return (
-        f"created_links_gate: this turn created these links{where}:\n{lines}\n"
-        "End with them as the last lines of a short final message, one per line exactly "
-        "as listed, after all other output. Do not repeat the report."
-    )
+    out = []
+    if unwatched:
+        mrs = "\n".join(f"  {label} {url}" for label, url in unwatched)
+        out.append(
+            f"created_links_gate: this turn opened these MRs/PRs and started no babysit loop:\n{mrs}\n"
+            "Start `/loop 5m /babysit <worktree path or MR url>` for each now (CLAUDE.md git_rules)."
+        )
+    if missing:
+        lines = "\n".join(f"  {label} {url}" for label, url in missing)
+        out.append(
+            f"created_links_gate: this turn created these links{where}:\n{lines}\n"
+            "End with them as the last lines of a short final message, one per line exactly "
+            "as listed, after all other output. Do not repeat the report."
+        )
+    return "\n".join(out)
 
 
 def main():
@@ -280,7 +295,7 @@ def main():
     path = data.get("transcript_path")
     if not path:
         return
-    created, final = scan(path)
+    created, final, babysat = scan(path)
     if not created:
         return
     spath = state_path(data.get("session_id") or "global")
@@ -292,9 +307,19 @@ def main():
     state["delivered"].update(url for _, url in created if in_tail(url, final))
     save_state(spath, state)
     missing = [(label, url) for label, url in created if url not in state["delivered"]]
+    # shortcut: one babysit start covers every MR the turn opened; match per MR if one turn ships several worktrees
+    unwatched = (
+        []
+        if babysat
+        else [
+            (label, url)
+            for label, url in created
+            if MR_URL.fullmatch(url) and not PERSONAL_PR.match(url)
+        ]
+    )
     # one block per stop, so a model that cannot comply never loops
-    if missing and not data.get("stop_hook_active"):
-        print(json.dumps({"decision": "block", "reason": reason(missing)}))
+    if (missing or unwatched) and not data.get("stop_hook_active"):
+        print(json.dumps({"decision": "block", "reason": reason(missing, unwatched)}))
 
 
 if __name__ == "__main__":

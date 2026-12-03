@@ -108,7 +108,7 @@ path = write(
         say("done, docs updated"),
     ],
 )
-created, _ = mod.scan(path)
+created = mod.scan(path)[0]
 assert created == [("remi!45", MR)], created
 out = run(path, sid="glab")
 assert out and out["decision"] == "block", out
@@ -119,17 +119,68 @@ assert OPENED == [MR], OPENED
 assert run(path, sid="glab", active=True) is None
 assert OPENED == [MR], OPENED
 
-# URL in the last lines: no block, and it stays delivered on a later stop in the same turn
+assert "started no babysit loop" in out["reason"], out
+
+# URL in the last lines and a babysit loop started: no block, and it stays delivered on a later stop
 path = write(
     "ok",
     [
         prompt("ship it"),
         use("u1", "Bash", {"command": "glab mr create --fill"}),
         result("u1", GLAB_RESULT),
+        use("u2", "Skill", {"skill": "loop", "args": "5m /babysit /repo/wt"}),
+        result("u2", "scheduled"),
         say(f"shipped\n\nremi!45 {MR}"),
     ],
 )
 assert run(path, sid="ok") is None
+assert mod.scan(path)[2] is True
+
+# URL delivered but no babysit loop: block with only the babysit ask
+path = write(
+    "nobabysit",
+    [
+        prompt("open the MR"),
+        use("u1", "Bash", {"command": "glab mr create --fill"}),
+        result("u1", GLAB_RESULT),
+        say(f"opened\n\nremi!45 {MR}"),
+    ],
+)
+out = run(path, sid="nobabysit")
+assert out and "started no babysit loop" in out["reason"], out
+assert f"remi!45 {MR}" in out["reason"] and "last lines" not in out["reason"], out
+assert run(path, sid="nobabysit", active=True) is None
+
+# a CronCreate or ScheduleWakeup carrying /babysit <url> counts as a start
+for tool, inp in (
+    ("CronCreate", {"cron": "*/5 * * * *", "prompt": f"/babysit {MR}"}),
+    ("ScheduleWakeup", {"delaySeconds": 300, "prompt": f"/babysit {MR}"}),
+):
+    path = write(
+        f"start-{tool}",
+        [
+            prompt("open the MR"),
+            use("u1", "Bash", {"command": "glab mr create --fill"}),
+            result("u1", GLAB_RESULT),
+            use("u2", tool, inp),
+            result("u2", "ok"),
+            say(f"opened\n\nremi!45 {MR}"),
+        ],
+    )
+    assert run(path, sid=f"start-{tool}") is None, tool
+
+# a personal-repo PR never needs babysit
+MINE = "https://github.com/bearded-giant/doit/pull/3"
+path = write(
+    "personal",
+    [
+        prompt("ship it"),
+        use("u1", "Bash", {"command": "gh pr create --fill"}),
+        result("u1", MINE + "\n"),
+        say(f"ok\n\ndoit#3 {MINE}"),
+    ],
+)
+assert run(path, sid="personal") is None
 
 # a bare !4 link does not satisfy a created !45, and vice versa
 assert not mod.in_tail(MR4, f"remi!45 {MR}")
@@ -235,6 +286,7 @@ path = write(
 )
 out = run(path, sid="splunk")
 assert out and f"splunk dashboard {SPLUNK}" in out["reason"], out
+assert "babysit" not in out["reason"], out
 
 # subagent ran chronoctl apply; its own text carries the URL after the apply
 main_recs = [prompt("build the chronosphere dashboard"), say("spawned chrono agent")]
@@ -254,7 +306,7 @@ sub_recs = [
     say(f"remi dashboard created: {CHRONO}."),
 ]
 path = write("chrono", main_recs, subagents={"chrono": sub_recs})
-created, _ = mod.scan(path)
+created = mod.scan(path)[0]
 assert created == [("chronosphere dashboard", CHRONO)], created
 out = run(path, sid="chrono")
 assert out and f"chronosphere dashboard {CHRONO}" in out["reason"], out

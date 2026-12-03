@@ -1,7 +1,7 @@
 ---
 name: ship-it
 description: >-
-  End-to-end ship chain: commit + push + MR description + open MR; on GitLab with `glmon-jirad` enabled also creates or syncs the Jira ticket; in Greptile repos also triggers a re-review on an existing MR; starts `/loop 5m /babysit <worktree>` on every GitLab MR and every GitHub PR in the orgs skio-org / RechargePayments. Returns description and MR URL. Auto-fires when user says "ship it", "ship this", "ship the branch", "ship and open MR", or invokes /ship-it. MR description format is remote-keyed; override with "brief"/"short"/"--brief" (bullets) or "full"/"standard"/"--full" (verbose org kai template). Runs every step in order with no re-confirmation between. Skip if on base branch (main/master/stage).
+  End-to-end ship chain: commit + push + MR description + open MR; on GitLab with `glmon-jirad` enabled also creates or syncs the Jira ticket; in Greptile repos also triggers a re-review on an existing MR; starts `/loop 5m /babysit <worktree>` on every MR and PR it opens or updates. Returns description and MR URL. Auto-fires when user says "ship it", "ship this", "ship the branch", "ship and open MR", or invokes /ship-it. MR description format is remote-keyed; override with "brief"/"short"/"--brief" (bullets) or "full"/"standard"/"--full" (verbose org kai template). Runs every step in order with no re-confirmation between. Skip if on base branch (main/master/stage).
 ---
 
 # ship-it
@@ -112,10 +112,10 @@ Skip when `glmon-jirad` is not on PATH or `glmon-jirad --status` prints `enabled
 2. Run `glmon-jirad --mr <mr-url> --summary-file <path>`. It creates a ticket in `jira.project` when the title carries no real key (a `PE-0000` placeholder is replaced in place), writes the key into the MR title, and syncs status. Excluded namespaces and already-keyed MRs are handled inside it, and it is idempotent, so an existing MR is safe.
 3. A non-zero exit or error never stops the chain. Keep its last log line (`<project>:<iid>: ticket PE-N, <outcome>`, or the skip / error line) for step 5. It may wait up to 90s for a running poller tick to finish.
 
-### Step 4b — Review handoff (GitLab, and GitHub orgs skio-org / RechargePayments; skip on personal GitHub)
+### Step 4b — Review handoff (every MR and PR; personal repos stopped at precondition 0)
 
 1. Greptile repo (`.greptile/` or `greptile.json` at root, or a note by `greptile` on this MR; GitHub: `<!-- greptile_summary -->` in the PR body. Org-level enablement reviews repos with no config), MR existed before this run (step 4 skipped creation), and step 2 pushed → invoke the `greptile` skill **review** mode; ship-it is the authorization. New MR → nothing; Greptile reviews on open and auto re-review is off.
-2. Every GitLab MR and every skio-org / RechargePayments PR (a GitHub twin gets one loop; babysit picks the PR): no `CronList` job whose prompt is `/babysit <worktree path>` (`git rev-parse --show-toplevel`) → invoke the `loop` skill with `5m /babysit <worktree path>`. A new MR has no Greptile note yet, so a config-less repo cannot be told apart here; babysit detects Greptile from the summary note and stops its own loop at READY or BLOCKED.
+2. Every MR and PR (a GitHub twin gets one loop; babysit picks the PR): no `CronList` job whose prompt is `/babysit <worktree path>` (`git rev-parse --show-toplevel`) → invoke the `loop` skill with `5m /babysit <worktree path>`. A new MR has no Greptile note yet, so a config-less repo cannot be told apart here; babysit detects Greptile from the summary note and stops its own loop at READY or BLOCKED.
 
 ### Step 5 — Final output
 
@@ -155,5 +155,5 @@ Do NOT skip a failed step and continue. Do NOT take destructive recovery actions
 ## Quick reference
 
 ```
-ship it  →  commit (caveman) → grill gate (execution / one-way door / cross-repo contract / no pipeline reviewer only; runs without asking; --no-grill skips) → push -u (+ `github` twin; `merge: github`: `github` only) → MR desc (GitLab→concise-kai / skio-org+RechargePayments GitHub or twin→skio / other GitHub→bullets; `brief`=bullets, `full`=verbose kai) → kai:open-mr (or gh pr create; github twin: both, `--auto --squash` only with `merge: github` and no `babysit-merge`) → GitLab + glmon-jirad enabled: `glmon-jirad --mr` (Jira ticket) → greptile repos: `@greptile review` (GitHub `@greptileai review`) if MR existed; every GitLab MR and skio-org/RechargePayments PR: `/loop 5m /babysit <worktree>` → print desc + URL
+ship it  →  commit (caveman) → grill gate (execution / one-way door / cross-repo contract / no pipeline reviewer only; runs without asking; --no-grill skips) → push -u (+ `github` twin; `merge: github`: `github` only) → MR desc (GitLab→concise-kai / skio-org+RechargePayments GitHub or twin→skio / other GitHub→bullets; `brief`=bullets, `full`=verbose kai) → kai:open-mr (or gh pr create; github twin: both, `--auto --squash` only with `merge: github` and no `babysit-merge`) → GitLab + glmon-jirad enabled: `glmon-jirad --mr` (Jira ticket) → greptile repos: `@greptile review` (GitHub `@greptileai review`) if MR existed; every MR/PR: `/loop 5m /babysit <worktree>` → print desc + URL
 ```
