@@ -10,7 +10,8 @@ Vault note = working source, for the user. Artifact = distilled team view, alway
 
 | Ask | Do |
 |---|---|
-| "publish", "note this", "write this up", any durable doc | `obsidian-note` only. Never publish an artifact unasked; the user runs `/claude-artifact <note.md>` later |
+| "publish", "note this", "write this up", any durable doc | `obsidian-note` only. Never publish a new artifact unasked; the user runs `/claude-artifact <note.md>` later |
+| work that made an existing artifact wrong, or `/wrap` | update its note, then `## From a note` (or `## Hub`) on its URL, no ask; wrap never ends with it stale |
 | "share", "for the team", "artifact" in a session | write or update the vault note, then `## From a note` on it |
 | `/claude-artifact <note.md>` | `## From a note` |
 | re-share a note whose frontmatter has `artifact:` | update that URL (read it first), never a new artifact |

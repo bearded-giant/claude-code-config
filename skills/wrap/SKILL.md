@@ -37,6 +37,7 @@ Gather first, in parallel, using the same sources as `/feature-next` Gather step
    - Bare repo: route per workspace-rules (`context/`, `plans/current.md`).
    - Docs created this session outside the scope dir (vault notes, other repos, hub or claude.ai artifacts): collect absolute paths and URLs for the handoff's `External docs`, plus this session's bundle dir `~/giantmem_archive/bundles/<slug>/<session id>/` (scripts and drafts from the scratchpad land there).
    - Shared docs touched this session: recheck the shared-docs rule (no dates, changelogs, or local paths).
+   - Stale docs and artifacts: every doc the session's work made wrong (vault notes, repo docs, feature docs, hub pages, claude.ai artifacts linked by a note's `artifact:` / `artifact_hub:`) is updated, and every published one republished, before the verdict, no ask (`claude-artifact` `## From a note` / `## Hub`). Find them by grepping vault notes and repo docs for the terms the change touched, not only the files edited this session. A republish that cannot run (other account, missing CLI login) is a gap.
 4. **Running processes** started this session (tunnels, dev servers, background shells, watchers): name, how started, port/pid. If the next session can reuse one, leave it up; otherwise offer teardown in the batched ask. Record each one in the handoff either way.
 5. **Handoff:** write or overwrite it per workspace-rules `## Handoff`. Its last section is always `## Paste prompt`, the fenced prompt for the next session; a handoff without it is unfinished. Skip it with `--no-handoff`. If nothing is left open, skip it and set any existing handoff to `status: done`. A written handoff gets no doit item: SessionStart lists every `status: ready` handoff in the repo, and the handoff's `Start here` carries the resume. An open `resume` item on this list is a pointer: `delete_todo` it (its `daily` twin goes with it). The `daily_note` hook logs the handoff in the vault daily note on its own. Once written, run `open "<absolute handoff path>"` so it opens for the user.
 6. **Batched ask**, then the verdict.
@@ -69,5 +70,6 @@ The links close the output, one per line, after `safe to exit`. Omit the block w
 - no uncommitted or unpushed work the user hasn't waived
 - the handoff is written, or nothing is open
 - the doit list is synced
+- no doc or published artifact the session made wrong is left stale
 
 A gap the user waives in the ask is marked `waived`, stops blocking, and goes into the handoff's `Open edges`.
