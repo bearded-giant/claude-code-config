@@ -603,7 +603,9 @@ def main() -> None:
             "else the top pending one. Waiting on the user for obvious "
             "follow-through no item covers (review, merge, tag or deploy after "
             "a merge) -> create no item; the report and handoff carry it "
-            "(never a new gate item for it). doit_active_gate (Stop) "
+            "(never a new gate item for it). Stage or prod verification -> no "
+            "item, unless a stage check gates later work (one gate item). "
+            "doit_active_gate (Stop) "
             "blocks once while this worktree has pending items and none is "
             "in_progress"
         ),

@@ -252,7 +252,8 @@ def reason(found):
         lines.append(
             "CLOSE/VERIFY shapes are not gates (CLAUDE.md ### Proactive execution). For each: "
             "do it now (fix / run the check / commit+push / run ship-it / remove the hazard), or rewrite it as a "
-            "GATE (only the user can: do / expect / on failure) or a LIMIT (a choice, named as one)."
+            "GATE (only the user can: do / expect / on failure) or a LIMIT (a choice, named as one). "
+            "Stage or prod verification is neither: drop the line (CLAUDE.md ### What I owe)."
         )
     if "UNASKED" in tags:
         lines.append(
