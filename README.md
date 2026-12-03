@@ -77,7 +77,7 @@ All hooks are Python (stdlib only) except statusline (Node.js), `claude_tmux_sta
 | Event | Hook | Purpose |
 |-------|------|---------|
 | SessionStart | `sync_settings.py` | Merges repo `settings.json` into live `~/.claude/settings.json` (see note below) |
-| SessionStart | `session_prime.py` | Injects giantmem workspace/feature primer, plus open MRs/PRs opened or touched by this project's sessions |
+| SessionStart | `session_prime.py` | Injects giantmem workspace/feature primer, open MRs/PRs opened or touched by this project's sessions, and the last two session history lines with their files (final report + commits) |
 | SessionStart | `doit_session_prime.py` | Surfaces the repo's doit list (one per repo, shared by every worktree and feature) with this session's worktree, feature, and the `add_todo` params to pass on new items, then this worktree's and feature's pending items first, unassigned items next, and a per-worktree count of the rest, so the running todo is in context from turn one (`claude:` assignment + `/burn`). Links the session's tmux window to that list when the window has no link or links to `daily`, so the doit chip shows the session's active item; a window linked to another project list keeps it |
 | SessionStart | `workspace_session_hook.py` | Bootstraps `.giantmem/`, injects workspace context |
 | SessionStart | `clear_capsule.py` | After `/clear`, writes a handoff of the cleared session in the background (sonnet over a transcript extract, using `config/compact-instructions.md`) and shows its path; the new session gets the path, the last asks, and the `claude --resume <id>` line |

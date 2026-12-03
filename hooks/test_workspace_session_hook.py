@@ -1,8 +1,11 @@
 import importlib.util
 import os
+import subprocess
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 spec = importlib.util.spec_from_file_location(
     "workspace_session_hook", Path(__file__).with_name("workspace_session_hook.py")
@@ -65,7 +68,71 @@ def main():
 
     start = mod.claude_process_start()
     assert start is None or start <= time.time()
+
+    session_end_history()
     print("ok")
+
+
+def session_end_history():
+    now = datetime.now(timezone.utc)
+    with tempfile.TemporaryDirectory() as d:
+        git = ["git", "-C", d]
+        subprocess.run(git + ["init", "-q"], check=True)
+        subprocess.run(git + ["config", "user.email", "me@example.com"], check=True)
+        subprocess.run(git + ["config", "user.name", "me"], check=True)
+        subprocess.run(
+            git + ["commit", "-q", "--allow-empty", "-m", "feat: x"], check=True
+        )
+        subprocess.run(
+            git
+            + ["commit", "-q", "--allow-empty", "-m", "feat: theirs"]
+            + ["--author", "them <them@example.com>"],
+            check=True,
+        )
+        commits = end.session_commits(d, now - timedelta(hours=1), now)
+        assert [c.split(" ", 1)[1] for c in commits] == ["feat: x"], commits
+        later = now + timedelta(hours=1)
+        assert end.session_commits(d, later, later) == []
+        assert end.session_commits("/nonexistent", now, now) == []
+        assert end.session_commits(d, None, now) == []
+
+        ws = Path(d) / ".giantmem"
+        f = end.create_session_file(
+            ws, "abcd1234-ffff", now, now, "pending", "pending", ["do x"], {}, commits
+        )
+        assert f
+        body = f.read_text()
+        local = now.astimezone().strftime("%Y-%m-%d %H:%M")
+        assert f"# Session: {local} - " in body, body
+        assert body.index("## Commits\n- ") < body.index("## User Prompts"), body
+        end.update_session_index(ws, "abcd1234-ffff", "pending", "pending", {}, "")
+
+        haiku = "TOPIC: hist\nBRIEF: saved the final report\n- one\n"
+        calls = []
+        orig_report, orig_subprocess = end.final_report, end.subprocess
+        vars(end).update(
+            final_report=lambda sid: calls.append(sid) or "**Done.** shipped x",
+            subprocess=SimpleNamespace(
+                run=lambda *a, **k: SimpleNamespace(returncode=0, stdout=haiku)
+            ),
+        )
+        try:
+            end.summarize_session(f)
+            end.summarize_session(f)
+        finally:
+            vars(end).update(final_report=orig_report, subprocess=orig_subprocess)
+        body = f.read_text()
+        assert calls == ["abcd1234-ffff", "abcd1234-ffff"], calls
+        assert body.count("## Final report") == 1, body
+        assert body.count("## Outcomes") == 1, body
+        assert (
+            body.index("Brief: saved the final report")
+            < body.index("## Outcomes")
+            < body.index("## Final report\n**Done.** shipped x\n")
+            < body.index("## Commits")
+        ), body
+        index = (ws / "history" / "sessions.md").read_text()
+        assert "[hist] abcd1234 - saved the final report" in index, index
 
 
 if __name__ == "__main__":

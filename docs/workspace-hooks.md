@@ -23,11 +23,12 @@ SessionEnd hook
      |
      +-- no .giantmem/ or scratch/ --> minimal auto-init (own Python, no shell lib)
      +-- read transcript JSONL
-     +-- create .giantmem/history/sessions/{timestamp}_{id}.md (Topic/Brief = pending)
+     +-- create .giantmem/history/sessions/{timestamp}_{id}.md (Topic/Brief = pending, ## Commits)
      +-- append one line to .giantmem/history/sessions.md
      +-- regenerate ## Features and ## Timeline in WORKSPACE.md
      +-- spawn detached `--summarize` child
               |
+              +-- giantmem session report {id}, insert as ## Final report
               +-- claude -p --model haiku over the session file
               +-- rewrite Topic, Brief, add ## Outcomes, patch the index line
      v
@@ -80,7 +81,7 @@ Input on stdin:
 When neither `.giantmem/` nor `scratch/` exists the hook creates a minimal `.giantmem/` itself (`context/`, `plans/`, `history/sessions/`, `filebox/`, `research/`, `reviews/`, `WORKSPACE.md`, `.gitkeep`) and prints `Workspace: initialized .giantmem/ in {dir}` to stderr. It then returns early when there is no transcript path, no messages, or no user or assistant content. Otherwise it:
 
 1. Reads the transcript JSONL and pulls out user prompts, tool calls with file paths, and timestamps.
-2. Writes the session file with `Topic: pending` and `Brief: pending`.
+2. Writes the session file with `Topic: pending` and `Brief: pending`. The header times are local. `## Commits` lists up to 20 commits from `git log --branches --author=<user.email>` over the session's first to last transcript timestamp (plus one minute) in the session's repo. Another live session committing in the same repo inside that window shows up there too.
 3. Appends the index line to `history/sessions.md`.
 4. Regenerates `## Features` (from each `features/*/meta.json`) and `## Timeline` (ten most recently modified `.md` files outside `history/`, excluding `WORKSPACE.md` and `_index.md`) in `WORKSPACE.md`, inserting the sections after `## Purpose` when missing.
 5. Prints `Workspace: session:{filename}` to stderr.
@@ -88,7 +89,9 @@ When neither `.giantmem/` nor `scratch/` exists the hook creates a minimal `.gia
 
 ### Summarizer
 
-The child runs `claude -p --model haiku --output-format text --no-session-persistence --strict-mcp-config --disable-slash-commands --tools "" --setting-sources ""` over the first 12000 chars of the session file, with a 180 second timeout and `GIANTMEM_SUMMARY_CHILD=1` so the nested session's own SessionEnd hook exits immediately. The prompt asks for:
+The child first runs `giantmem session report {session id}`, which prints the session's last end-of-turn report (what the terminal showed before exit), and inserts it under the summary as `## Final report`. It retries once after 20 seconds when the archive has not indexed the session yet. The report goes in even when the haiku call below fails, and a rerun never inserts it twice.
+
+It then runs `claude -p --model haiku --output-format text --no-session-persistence --strict-mcp-config --disable-slash-commands --tools "" --setting-sources ""` over the first 12000 chars of the session file, with a 180 second timeout and `GIANTMEM_SUMMARY_CHILD=1` so the nested session's own SessionEnd hook exits immediately. The prompt asks for:
 
 ```
 TOPIC: <one lowercase tag, 1-2 words, hyphenated>
@@ -98,7 +101,9 @@ BRIEF: <one sentence under 90 chars>
 - <outcome 3>
 ```
 
-On success it rewrites the `Topic:` and `Brief:` lines, inserts `## Outcomes` with up to three bullets after the brief, and patches the matching line in `history/sessions.md`. When `claude` is not on PATH or the call fails, both stay `pending`.
+The prompt tells haiku to base the brief and outcomes on `## Final report` and `## Commits` over the file lists. On success it rewrites the `Topic:` and `Brief:` lines, replaces or inserts `## Outcomes` with up to three bullets after the brief, and patches the matching line in `history/sessions.md` (brief cut at 90 chars). When `claude` is not on PATH or the call fails, both stay `pending`.
+
+`session_prime.py` shows the last two lines of `history/sessions.md` at SessionStart, each with the path of its session file, so the next session sees what the last ones did without a handoff.
 
 ### Output files
 
@@ -126,6 +131,12 @@ Brief: {brief}
 
 ## Outcomes            (added by the summarizer)
 - ...
+
+## Final report        (added by the summarizer, from giantmem session report)
+...
+
+## Commits             (only when the session committed)
+- {short sha} {subject} (up to 20)
 
 ## User Prompts
 - ... (up to 10)

@@ -36,8 +36,9 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List, Tuple, Dict, Set, Optional
 from collections import defaultdict
 
@@ -164,13 +165,85 @@ BRIEF: <one sentence under 90 chars saying what the session actually did>
 - <outcome 2>
 - <outcome 3>
 
-Outcomes are concrete results, not restated instructions. Ignore local-command-caveat, local-command-stdout and command-name blocks; they are terminal noise, not user intent. If the session produced fewer than three real outcomes, emit fewer bullets.
+Outcomes are concrete results, not restated instructions. A Final report section is the session's own account of what changed and what is still open: base the brief and outcomes on it and the Commits section over the file lists. Ignore local-command-caveat, local-command-stdout and command-name blocks; they are terminal noise, not user intent. If the session produced fewer than three real outcomes, emit fewer bullets.
 
 SESSION LOG:
 """
 
 
+def final_report(session_id: str) -> str:
+    binary = shutil.which("giantmem") or os.path.expanduser("~/.local/bin/giantmem")
+    if not session_id or not os.path.isfile(binary):
+        return ""
+    # the archive index can land a few seconds after SessionEnd, so one late retry
+    for wait in (0, 20):
+        time.sleep(wait)
+        try:
+            proc = subprocess.run(
+                [binary, "session", "report", session_id],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout.strip()
+    return ""
+
+
+def session_commits(
+    cwd: str, start: Optional[datetime], end: Optional[datetime]
+) -> List[str]:
+    if not start or not end:
+        return []
+    git = ["git", "-C", cwd]
+    try:
+        email = subprocess.run(
+            git + ["config", "user.email"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout.strip()
+        if not email:
+            return []
+        # shortcut: another live session committing in this repo inside the window lands here too; match shas from the transcript if that bites
+        out = subprocess.run(
+            git
+            + [
+                "log",
+                "--branches",
+                f"--author={email}",
+                f"--since={start.isoformat()}",
+                f"--until={(end + timedelta(minutes=1)).isoformat()}",
+                "--format=%h %s",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return []
+    return out.stdout.splitlines() if out.returncode == 0 else []
+
+
 def summarize_session(session_file: Path) -> None:
+    body = session_file.read_text()
+    sid = re.search(r"^- Session ID: (\S+)", body, flags=re.M)
+    report = final_report(sid.group(1) if sid else "")
+    if report and "\n## Final report\n" not in body:
+        body = re.sub(
+            r"^(Brief: .*\n\n)",
+            lambda m: f"{m.group(1)}## Final report\n{report}\n\n",
+            body,
+            count=1,
+            flags=re.M,
+        )
+        session_file.write_text(body)
+
     binary = shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
     if not os.path.isfile(binary):
         return
@@ -190,7 +263,6 @@ def summarize_session(session_file: Path) -> None:
         "--setting-sources",
         "",
     ]
-    body = session_file.read_text()
     proc = subprocess.run(
         args,
         input=SUMMARY_PROMPT + body[:12000],
@@ -220,6 +292,7 @@ def summarize_session(session_file: Path) -> None:
     )
     new = re.sub(r"^Brief: .*$", lambda _m: f"Brief: {brief}", new, count=1, flags=re.M)
     if bullets:
+        new = re.sub(r"\n## Outcomes\n(?:- .*\n)+", "", new, count=1)
         new = new.replace(
             f"Brief: {brief}\n",
             f"Brief: {brief}\n\n## Outcomes\n" + "\n".join(bullets) + "\n",
@@ -235,7 +308,7 @@ def summarize_session(session_file: Path) -> None:
             continue
         head, _, tail = line.partition(marker)
         stats = tail[tail.rindex(" (") :] if " (" in tail else ""
-        lines[i] = f"{head[: head.rindex('[')]}[{topic}{marker}{brief[:50]}{stats}"
+        lines[i] = f"{head[: head.rindex('[')]}[{topic}{marker}{brief[:90]}{stats}"
         index_file.write_text("\n".join(lines) + "\n")
         break
 
@@ -271,6 +344,7 @@ def create_session_file(
     brief: str,
     user_prompts: List[str],
     tool_usage: Dict[str, List[str]],
+    commits: Optional[List[str]] = None,
 ) -> Optional[Path]:
     """Create individual session summary file."""
     sessions_dir = workspace_dir / "history" / "sessions"
@@ -285,11 +359,13 @@ def create_session_file(
 
     # format times
     start_str = (
-        start_time.strftime("%Y-%m-%d %H:%M")
+        start_time.astimezone().strftime("%Y-%m-%d %H:%M")
         if start_time
         else now.strftime("%Y-%m-%d %H:%M")
     )
-    end_str = end_time.strftime("%H:%M") if end_time else now.strftime("%H:%M")
+    end_str = (
+        end_time.astimezone().strftime("%H:%M") if end_time else now.strftime("%H:%M")
+    )
 
     # build content
     lines = [
@@ -308,6 +384,11 @@ def create_session_file(
         f"Brief: {brief}",
         "",
     ]
+
+    if commits:
+        lines.append("## Commits")
+        lines.extend(f"- {c}" for c in commits[:20])
+        lines.append("")
 
     # user prompts
     if user_prompts:
@@ -692,6 +773,7 @@ def main():
             brief=brief,
             user_prompts=user_prompts,
             tool_usage=tool_usage,
+            commits=session_commits(cwd, start_time, end_time),
         )
 
         # update index

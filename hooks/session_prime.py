@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
+from pathlib import Path
 
 
 def main() -> None:
@@ -52,8 +54,12 @@ def main() -> None:
 
 
 def render(data: dict) -> str | None:
+    tail = [h for h in data.get("history_tail") or [] if h.strip()][-2:]
     if not (
-        data.get("active_feature") or data.get("recent_docs") or data.get("open_mrs")
+        data.get("active_feature")
+        or data.get("recent_docs")
+        or data.get("open_mrs")
+        or tail
     ):
         return None
 
@@ -71,6 +77,15 @@ def render(data: dict) -> str | None:
             tag = d.get("dir_type") or ""
             feat = f" [{d['feature']}]" if d.get("feature") else ""
             lines.append(f"  - {tag}{feat} {d['path']}")
+
+    if tail:
+        sessions = Path(data.get("worktree_path") or ".") / ".giantmem/history/sessions"
+        lines.append("")
+        lines.append("last sessions here (file holds the final report and commits):")
+        for h in tail:
+            sid = re.search(r"\] (\w{8}) - ", h)
+            found = sorted(sessions.glob(f"*_{sid.group(1)}.md")) if sid else []
+            lines.append(f"  {h}" + (f"  {found[-1]}" if found else ""))
 
     if data.get("open_mrs"):
         lines.append("")
