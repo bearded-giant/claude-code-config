@@ -34,10 +34,13 @@ def main():
     assert "GEMINI MODE neon" in prompt("/gemini neon")
     # sticky: the reminder rides every later prompt, in that session only
     sticky = prompt("fix the bug")
-    assert "agy -p" in sticky and "--model gemini-4-neon" in sticky
-    assert "--print-timeout" in sticky
+    flags = "--effort high --print-timeout 60m --dangerously-skip-permissions"
+    assert f'agy -p "$(cat <file>)" --model gemini-4-neon {flags}' in sticky
     assert prompt("fix the bug", sid="s2") == ""
-    assert "GEMINI MODE carbon" in prompt("/gemini carbon")
+    carbon = prompt("/gemini carbon")
+    assert (
+        "GEMINI MODE carbon" in carbon and f"--model gemini-4-carbon {flags}" in carbon
+    )
     assert "GEMINI MODE" not in prompt("/gemini on")
     assert prompt("fix the bug") == ""
     # off clears the mode; picking a model clears off

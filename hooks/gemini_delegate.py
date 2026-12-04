@@ -304,7 +304,8 @@ def on_prompt(payload: dict[str, Any]) -> None:
             f"GEMINI MODE {tier} for this session: Gemini {tier} does each task's work "
             "in place of you or a Claude subagent; you keep scoping, git, verification, "
             f"and the report. Review or analysis: `gemini-{tier}` Agent. Code change: "
-            f'`agy -p "<task>" --model gemini-4-{tier} --effort high '
+            "task text to a scratchpad file, then "
+            f'`agy -p "$(cat <file>)" --model gemini-4-{tier} --effort high '
             "--print-timeout 60m --dangerously-skip-permissions` "
             "via background Bash in the session cwd, no edits of yours while it runs, "
             "then review `git diff` and rerun the tests. `/gemini on` hands work back "
