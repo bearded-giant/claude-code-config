@@ -35,6 +35,7 @@ def main():
     # sticky: the reminder rides every later prompt, in that session only
     sticky = prompt("fix the bug")
     assert "agy -p" in sticky and "--model gemini-4-neon" in sticky
+    assert "--print-timeout" in sticky
     assert prompt("fix the bug", sid="s2") == ""
     assert "GEMINI MODE carbon" in prompt("/gemini carbon")
     assert "GEMINI MODE" not in prompt("/gemini on")
