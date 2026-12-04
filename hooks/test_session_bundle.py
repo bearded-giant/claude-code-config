@@ -136,6 +136,13 @@ def main() -> None:
         assert mod.capture(SLUG, other, mod.tmp_dirs(other), full=True) is None
         assert not (mod.BUNDLES / SLUG / other).exists()
 
+        # a transcript alone still gets bundled on a full sync: it outlives claude code's cleanup only here
+        lone = "88888888-2222-3333-4444-555555555555"
+        write(mod.PROJECTS / SLUG / f"{lone}.jsonl", "{}")
+        assert mod.capture(SLUG, lone, [], full=False) is None
+        made = mod.capture(SLUG, lone, [], full=True)
+        assert made and (made / "claude" / "transcript.jsonl").exists(), made
+
         # a held lock means another worker is mid-sync: skip, don't block
         import fcntl
 

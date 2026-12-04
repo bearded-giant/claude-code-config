@@ -186,7 +186,10 @@ def capture(slug, sid, srcs, full, transcript=None):
     claude_dir = PROJECTS / slug / sid
     transcript = transcript or PROJECTS / slug / f"{sid}.jsonl"
     has_tmp = any(nonempty(s) for s in srcs)
-    has_claude = full and any(nonempty(claude_dir / part) for part in CLAUDE_PARTS)
+    has_claude = full and (
+        Path(transcript).is_file()
+        or any(nonempty(claude_dir / part) for part in CLAUDE_PARTS)
+    )
     if not (has_tmp or has_claude):
         return None
     dest = BUNDLES / slug / sid
