@@ -9,9 +9,11 @@ kai template when a high-risk MR genuinely needs it.
 
 Use kai's exact section headers (below). Do NOT expand into the kai default
 template's paragraph-per-section verbosity. Every section = minimum signal.
-Caveman the prose (drop articles/filler/hedging, fragments OK).
+Write plain prose: short, complete sentences with their articles, active voice,
+no filler or hedging. Brevity comes from cutting sentences, never from cutting
+grammar out of the ones that stay. An outside reviewer reads it once, cold.
 
-- `## Description`: 1 line problem, then the change as tight bullets. Name the mechanism (key/header/flag/field), not prose. Include the one non-obvious WHY (e.g. why header not body).
+- `## Description`: open with the problem and the change in one or two sentences, defining any internal term on first use. Then the change as short bullets, each naming the mechanism (key/header/flag/field). Include the one non-obvious WHY (e.g. why header not body). Add a one-line pointer to the file(s) where the risk sits when the diff spans more than a few files.
 - `## Impacted Areas`: functional area(s), 1-2 bullets. Not file lists.
 - `## Related Issues`: ticket or `N/A`.
 - `## Post Deploy Monitoring`: 1 concrete check (metric or MCP/query call). Skip dashboards prose.
@@ -23,7 +25,7 @@ Cut: restated context, per-file change lists, multi-step QA numbering, monitorin
 prose, "this ensures/allows" filler. Keep: mechanism names, flags, keys, kill switch,
 the one WHY that isn't obvious from the diff.
 
-Preserve code identifiers exactly (keys, headers, env vars, paths). Never caveman those.
+Preserve code identifiers exactly (keys, headers, env vars, paths).
 
 ## Scope gate (MUST run before ship-it Step 4)
 
@@ -31,27 +33,31 @@ MR desc is reviewer-facing: WHAT changed, WHY correct, risk. NOT the investigati
 FAIL + cut if any line carries workspace/investigation narrative:
 - how-we-figured-it-out saga ("phantom handoff", "turned out", "no infra gap", "root cause was")
 - internal decisions/agreements ("agreed", "decided to", "reuse-X = agreed")
-- what does NOT exist / paths not taken ("no eval GSA exists", "was void")
 - doit/feature/session references
+
+Adjacent work the change deliberately leaves out gets one `Not included:` line, so a
+reviewer doesn't flag it as missing. Paths tried and dropped stay out.
 
 Keep only: the change, the mechanism, the one WHY a reviewer needs, verification, risk.
 Workspace context belongs in .giantmem/, never the MR.
 
 ## Density gate (MUST run before ship-it Step 4)
 
-After writing `mr-description.md`, re-read it. FAIL if any bullet:
-- has articles (a/an/the) or filler (this ensures / allows / in order to / we now)
-- is a full sentence where a fragment carries the same signal
+After writing `mr-description.md`, re-read it as an outside reviewer who has never
+seen the branch. FAIL if any line:
+- drops articles or verbs so it reads as a fragment chain ("chat Remi ran agent in became that agent's chat")
+- carries filler (this ensures / allows / in order to / we now)
 - restates diff context or lists per-file changes
+- needs a second read to parse
 
-Rewrite every failure to fragment density (see exemplar). Only then open the MR.
-This gate is not optional — the format was under-applied when skipped.
+Rewrite every failure as a short, complete sentence; cut a sentence that adds no
+information rather than compressing it. Only then open the MR.
 
 ## Section template
 
 ```text
 ## Description
-<1-line problem>. <what/why in tight bullets naming the mechanism>
+<problem and change in 1-2 sentences>. <tight bullets naming the mechanism>
 
 ## Impacted Areas in Application
 - <functional area>
@@ -76,30 +82,30 @@ This gate is not optional — the format was under-applied when skipped.
 
 ```text
 ## Description
-Analytics agent saw only orchestrator-reconstructed query, never merchant's raw question. No way to trace merchant intent to agent SQL.
+The analytics agent saw only the query the orchestrator reconstructed, never the merchant's raw question, so there was no way to trace a merchant's intent to the SQL the agent ran.
 
-Now capture raw merchant turn text, tie to each `analyze_merchant_data` call, two ways:
+Each `analyze_merchant_data` call now carries the raw merchant turn in two places:
 
-- **Audit/MCP:** `audit:outbound` record carries `user_message` (raw, redacted) next to `sent_prompt.query` (reconstruction). One record = raw + reconstruction + response; surfaces via MCP `get_downstream_prompt`.
-- **Wire header:** `POST /api/v2/analyze` sends `X-User-Message` (raw, percent-encoded, capped 1024). Header not body — free text is unicode/newline/CRLF-injectable. Flag `LG_ANALYTICS_SEND_USER_MESSAGE` (default on).
+- **Audit/MCP:** the `audit:outbound` record holds `user_message` (raw, redacted) next to `sent_prompt.query` (the reconstruction). One record shows the raw question, the reconstruction, and the response, and MCP `get_downstream_prompt` returns it.
+- **Wire header:** `POST /api/v2/analyze` sends `X-User-Message` (raw, percent-encoded, capped at 1024 chars). It goes in a header, not the body, because free text can carry unicode, newlines, and CRLF injection. Flag `LG_ANALYTICS_SEND_USER_MESSAGE` controls it (default on).
 
-Analytics-only. Clay / tool_summary unchanged.
+Only the analytics path changes; Clay and `tool_summary` are untouched.
 
 ## Impacted Areas in Application
-- Analytics tool outbound path + audit stream (orchestrator).
+- Analytics tool outbound path and audit stream (orchestrator)
 
 ## Related Issues
 N/A
 
 ## Post Deploy Monitoring
-- MCP `get_downstream_prompt` on a fresh analytics turn shows `user_message` + `sent_prompt.query`.
+- MCP `get_downstream_prompt` on a fresh analytics turn shows `user_message` and `sent_prompt.query`.
 
 ## How to QA
-- Run open-ended analytics turn. Confirm audit record has raw `user_message`; `X-User-Message` header present + `unquote`s to raw. Flag `=0` drops header, keeps audit.
+- Run an open-ended analytics turn. The audit record has the raw `user_message`, and the `X-User-Message` header is present and `unquote`s to the raw text. With the flag at `0` the header disappears and the audit field stays.
 
 ## Post Deploy Action
-None. Data team wires `X-User-Message` into their GCS separately.
+None. The data team wires `X-User-Message` into their GCS separately.
 
 ## Risk Assessment
-:green_circle: LOW - additive audit field + additive header, agent ignores until wired. No change to query/body/response. Kill switch `LG_ANALYTICS_SEND_USER_MESSAGE=0`.
+:green_circle: LOW - an additive audit field and an additive header that the agent ignores until it is wired. The query, body, and response are unchanged. Kill switch `LG_ANALYTICS_SEND_USER_MESSAGE=0`.
 ```
