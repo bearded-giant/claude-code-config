@@ -54,7 +54,7 @@
       ],
       "max_output_tokens": 65536,
       "mode": "sync",
-      "timeout_sec": 210
+      "timeout_sec": 1170
     },
     "carbon": {
       "id": "gemini-4-carbon",

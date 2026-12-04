@@ -489,7 +489,7 @@ def main() -> None:
     try:
         # bounds all continuation hops; must stay under the settings.json hook timeout or the hook is killed silently
         interaction = client.interactions.create(
-            **create_kwargs, timeout=float(model_cfg.get("timeout_sec", 210))
+            **create_kwargs, timeout=float(model_cfg.get("timeout_sec", 1170))
         )
     except Exception as exc:
         emit_decision(

@@ -214,7 +214,7 @@
           {
             "type": "command",
             "command": "~/.claude/.venv/bin/python ~/.claude/hooks/gemini_delegate.py",
-            "timeout": 240
+            "timeout": 1200
           }
         ]
       },
