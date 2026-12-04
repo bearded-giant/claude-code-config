@@ -33,7 +33,8 @@ def main():
     assert "GEMINI BRIDGE on" in prompt("/gemini")
     assert "GEMINI MODE neon" in prompt("/gemini neon")
     # sticky: the reminder rides every later prompt, in that session only
-    assert "gemini-4-neon" in prompt("fix the bug")
+    sticky = prompt("fix the bug")
+    assert "agy -p" in sticky and "--model gemini-4-neon" in sticky
     assert prompt("fix the bug", sid="s2") == ""
     assert "GEMINI MODE carbon" in prompt("/gemini carbon")
     assert "GEMINI MODE" not in prompt("/gemini on")
