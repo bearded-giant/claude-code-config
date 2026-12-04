@@ -107,8 +107,10 @@ def marker_excludes(src):
 
 def rsync(src, dst, exclude=True):
     dst.parent.mkdir(parents=True, exist_ok=True)
-    args = ["rsync", "-a", "--no-links", f"--max-size={MAX_SIZE}"]
+    args = ["rsync", "-a", "--no-links"]
+    # the size cap guards scratch junk; transcripts and subagents are the only copy, so never cap them
     if exclude:
+        args += [f"--max-size={MAX_SIZE}"]
         args += [f"--exclude={e}" for e in EXCLUDES + marker_excludes(src)]
     src_arg = f"{src}/" if src.is_dir() else str(src)
     dst_arg = f"{dst}/" if src.is_dir() else str(dst)

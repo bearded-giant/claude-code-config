@@ -75,6 +75,12 @@ def main() -> None:
         )
         with open(sess / "scratchpad" / "huge.bin", "wb") as fh:
             fh.truncate(21 * 1024 * 1024)
+        # screenshot-heavy sessions push the transcript past the scratch size cap
+        shot = {"type": "image", "source": {"type": "base64", "data": "A" * (21 << 20)}}
+        with open(transcript, "a") as fh:
+            fh.write(
+                "\n" + json.dumps({"type": "user", "message": {"content": [shot]}})
+            )
 
         # the macOS /tmp -> /private/tmp alias must not double the roots or the session dirs
         (root / "tmp-alias").symlink_to(root / "tmp")
