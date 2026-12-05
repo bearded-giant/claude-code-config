@@ -64,6 +64,9 @@ green "  linger on for $USER; journalctl --user works from the next login"
 
 step "Bun"
 [ -x "$HOME/.bun/bin/bun" ] || curl -fsSL https://bun.sh/install | bash >/dev/null
+# tidelock's packageManager pin; an older bun fails its fixtures (no node:sqlite)
+BUN_MIN=1.4.2
+[ "$(printf '%s\n' "$BUN_MIN" "$("$HOME/.bun/bin/bun" --version)" | sort -V | head -1)" = "$BUN_MIN" ] || "$HOME/.bun/bin/bun" upgrade >/dev/null
 green "  bun $("$HOME/.bun/bin/bun" --version)"
 
 # settings.json pins the laptop's nvm node for the doit MCP
@@ -93,6 +96,19 @@ fi
 step "Claude Code CLI"
 [ -x "$BIN/claude" ] || curl -fsSL https://claude.ai/install.sh | bash >/dev/null
 green "  $("$BIN/claude" --version)"
+
+step "agy (Antigravity CLI, updates itself)"
+[ -x "$BIN/agy" ] || curl -fsSL https://antigravity.google/cli/install.sh | bash >/dev/null
+green "  agy $("$BIN/agy" --version)"
+
+step "tidelock (Gemini code-change supervisor)"
+TIDELOCK_DIR="$BRIDGE/dev/ai/tidelock"
+[ -d "$TIDELOCK_DIR/.git" ] || git clone -q https://github.com/bearded-giant/tidelock.git "$TIDELOCK_DIR"
+# CI=1: build host only, skip the contributor git hooks (no lefthook here)
+( cd "$TIDELOCK_DIR" && git pull -q --ff-only && CI=1 "$HOME/.bun/bin/bun" install --frozen-lockfile >/dev/null && "$HOME/.bun/bin/bun" run build >/dev/null )
+# copy then rename: a running daemon keeps the old binary busy
+cp "$TIDELOCK_DIR/dist/tidelock" "$BIN/.tidelock.new" && mv -f "$BIN/.tidelock.new" "$BIN/tidelock"
+green "  $("$BIN/tidelock" --version) ($(git -C "$TIDELOCK_DIR" log -1 --format=%h))"
 
 step "gh + glab (user-space)"
 install_release_bin() {
@@ -281,6 +297,11 @@ set -g status-right "#(~/dev/lua/do-it.nvim/tmux/scripts/todo-exec.sh #{window_i
 set -g status-right-length 90
 TMUX
   green "  doit chip added to ~/.tmux.conf status-right"
+fi
+# passive and silent with no runs: red while a question waits, yellow working, green awaiting archive
+if ! grep -q 'tidelock monitor' "$HOME/.tmux.conf"; then
+  printf '%s\n' 'set -ag status-left "#(~/.local/bin/tidelock monitor --line --once) "' >> "$HOME/.tmux.conf"
+  green "  tidelock chip added to ~/.tmux.conf status-left"
 fi
 
 step "ssh key for git"
