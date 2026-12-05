@@ -326,12 +326,13 @@ def on_prompt(payload: dict[str, Any]) -> None:
                 f"GEMINI MODE {tier} for this session: Gemini {tier} does each task's work "
                 "in place of you or a Claude subagent; you keep scoping, git, verification, "
                 f"and the report. Review or analysis: `gemini-{tier}` Agent. Code change: "
-                "task text to a scratchpad file, then "
-                f'`agy -p "$(cat <file>)" --model gemini-4-{tier} --effort high '
-                "--print-timeout 60m --dangerously-skip-permissions` "
-                "via background Bash in the session cwd, no edits of yours while it runs, "
-                "then review `git diff` and rerun the tests. `/gemini on` hands work back "
-                "to Claude."
+                "`tidelock` skill: contract in the scratchpad, then "
+                f"`tidelock start <name> --new-worktree --write --model gemini-4-{tier} "
+                "--contract <file>` from the session worktree, `tidelock wait <name>` "
+                "via background Bash, answer or defer its questions inside 100 s, review "
+                "`tidelock result` and the run worktree's diff, land it by patch, rerun "
+                "the tests, commit, `tidelock archive <name>`. `/gemini on` hands work "
+                "back to Claude."
             )
     elif toggle:
         print(

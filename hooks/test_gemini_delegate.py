@@ -24,7 +24,7 @@ spec.loader.exec_module(mod)
 ALLOWED_CWD = "/allowed/repo"
 BLOCKED_CWD = "/other/repo"
 CONFIG_FILE = Path(TMP_DIR) / "config" / "gemini-bridge.json"
-FLAGS = "--effort high --print-timeout 60m --dangerously-skip-permissions"
+START = "tidelock start <name> --new-worktree --write --model gemini-4-"
 
 
 def write_config(cfg):
@@ -57,7 +57,9 @@ def assert_blocked(out, tier, reason_substr):
     assert tier in out, f"expected tier {tier!r} in blocked notice, got: {out!r}"
     assert reason_substr in out, f"expected {reason_substr!r} in: {out!r}"
     assert "work stays on Claude" in out, f"expected Claude fallback in: {out!r}"
-    assert "agy -p" not in out, f"unexpected agy command in blocked notice: {out!r}"
+    assert (
+        "tidelock" not in out
+    ), f"unexpected tidelock command in blocked notice: {out!r}"
     assert "GEMINI MODE" not in out, f"unexpected reminder in blocked notice: {out!r}"
 
 
@@ -69,13 +71,13 @@ def test_existing_allowed_flow():
     assert "GEMINI MODE neon" in neon and "blocked" not in neon.lower()
     # sticky: the reminder rides every later prompt, in that session only
     sticky = prompt("fix the bug")
-    assert f'agy -p "$(cat <file>)" --model gemini-4-neon {FLAGS}' in sticky
+    assert f"{START}neon" in sticky
     assert "blocked" not in sticky.lower()
     assert prompt("fix the bug", sid="s2") == ""
     carbon = prompt("/gemini carbon")
     assert (
         "GEMINI MODE carbon" in carbon
-        and f"--model gemini-4-carbon {FLAGS}" in carbon
+        and f"{START}carbon" in carbon
         and "blocked" not in carbon.lower()
     )
     assert "GEMINI MODE" not in prompt("/gemini on")
@@ -105,7 +107,7 @@ def test_disallowed_cwd_and_sticky_mode_preserved():
 
     # moving to an allowed repo restores the reminder automatically
     resumed = prompt("fix the bug", sid=sid, cwd=ALLOWED_CWD)
-    assert f'agy -p "$(cat <file>)" --model gemini-4-neon {FLAGS}' in resumed
+    assert f"{START}neon" in resumed
     assert "GEMINI MODE neon" in resumed and "blocked" not in resumed.lower()
 
     # carbon toggle and sticky prompt are also gated
@@ -136,7 +138,7 @@ def test_disabled_and_missing_enabled():
     # re-enabling config restores the reminder
     write_config({"enabled": True, "allowed_repo_globs": ["/allowed/*"]})
     resumed = prompt("fix the bug", sid=sid, cwd=ALLOWED_CWD)
-    assert "GEMINI MODE neon" in resumed and "agy -p" in resumed
+    assert "GEMINI MODE neon" in resumed and START in resumed
 
 
 def test_missing_and_unreadable_config():
@@ -179,7 +181,7 @@ def test_missing_cwd_falls_back_to_os_getcwd():
 
     write_config({"enabled": True, "allowed_repo_globs": [os.getcwd()]})
     allowed = prompt("fix the bug", sid=sid, cwd=None)
-    assert "GEMINI MODE neon" in allowed and "agy -p" in allowed
+    assert "GEMINI MODE neon" in allowed and START in allowed
     assert "blocked" not in allowed.lower()
 
 
@@ -218,7 +220,7 @@ def test_ungated_paths_and_off_wins_over_blocked():
     mod.session_file(mod.MODE_DIR, sid_off).write_text("neon", encoding="utf-8")
     both_out = prompt("fix the bug", sid=sid_off, cwd=BLOCKED_CWD)
     assert "off for this session" in both_out
-    assert "blocked" not in both_out.lower() and "agy -p" not in both_out
+    assert "blocked" not in both_out.lower() and "tidelock" not in both_out
 
 
 def main():
