@@ -2,9 +2,11 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import re
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location(
@@ -97,6 +99,43 @@ def main():
         assert elsewhere.read_text() == body
 
         assert run({**event("Read", new, {}), "tool_name": "Read"}) == ""
+
+        def bash(command, cwd=None):
+            return run(
+                {
+                    "hook_event_name": "PostToolUse",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                    "tool_response": {"stdout": ""},
+                    "cwd": str(cwd or tmp),
+                }
+            )
+
+        typed = "updated: 2026-11-13T09:50:00-05:00"
+        scripted = handoffs / "features" / "scripted.md"
+        scripted.write_text(old.replace("updated: 2026-11-13", typed))
+        ctx = bash(f"H={scripted}; python3 - \"$H\" <<'EOF'\nx\nEOF")
+        assert (
+            str(scripted) in json.loads(ctx)["hookSpecificOutput"]["additionalContext"]
+        )
+        assert front(scripted, "created") == "2026-11-12T09:00:00-05:00"
+        assert ET_STAMP.fullmatch(front(scripted, "updated"))
+        assert front(scripted, "updated") != typed.split(": ")[1]
+
+        relative = handoffs / "rel.md"
+        relative.write_text(body)
+        bash("sed -i '' 's/x/y/' handoffs/rel.md", cwd=handoffs.parent)
+        assert ET_STAMP.fullmatch(front(relative, "updated")), relative.read_text()
+
+        settled = scripted.read_text()
+        assert bash(f"cat {scripted}") == "" and scripted.read_text() == settled
+
+        aged = handoffs / "aged.md"
+        aged.write_text(body)
+        os.utime(aged, (time.time() - 3600, time.time() - 3600))
+        assert bash(f"cat '{aged}'") == "" and aged.read_text() == body
+
+        assert bash(f"echo hi > {elsewhere}") == "" and elsewhere.read_text() == body
         sys.stdin = io.StringIO("nope")
         mod.main()
         sys.stdin = sys.__stdin__

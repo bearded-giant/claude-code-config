@@ -277,6 +277,11 @@
             "type": "command",
             "command": "in=$(cat); case $in in *git*push*) printf %s \"$in\" | python3 ~/.claude/hooks/greptile_rereview.py;; esac; case $in in *note.py*new*) printf %s \"$in\" | python3 ~/.claude/hooks/daily_note.py;; esac",
             "timeout": 40
+          },
+          {
+            "type": "command",
+            "command": "in=$(cat); case $in in *handoffs/*) printf %s \"$in\" | python3 ~/.claude/hooks/handoff_stamp.py;; esac",
+            "timeout": 10
           }
         ]
       },
