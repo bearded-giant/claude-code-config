@@ -92,3 +92,5 @@
 | `/mcp-builder` | Build MCP servers in TypeScript or Python |
 | `/obsidian-preview` | Open a file in Obsidian with live reload; on request only, never auto-fires |
 | `/keybindings-help` | Customize keyboard shortcuts |
+| `gemini-delegate` | Read-only Gemini 4 work through the PreToolUse bridge: `gemini-neon` (sync) for plan, design and diff reviews, `gemini-carbon` (background) for long analysis; `/gemini neon\|carbon\|on\|off` per-session switch |
+| `tidelock` | Gemini code changes through tidelock: contract, `tidelock start <name> --new-worktree --write --model gemini-4-<tier>`, background wait, answer or defer questions inside 100 s, land the run worktree's diff by patch, gate, commit, `tidelock archive` |
