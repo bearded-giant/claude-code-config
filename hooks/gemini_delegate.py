@@ -279,6 +279,20 @@ def off_marker(session_id: str) -> pathlib.Path:
     return session_file(OFF_DIR, session_id)
 
 
+def prompt_block_reason(cwd: str) -> str | None:
+    cfg = load_config()
+    if not isinstance(cfg, dict):
+        return "config missing or unreadable"
+    if not cfg.get("enabled", False):
+        return "bridge disabled"
+    globs = cfg.get("allowed_repo_globs")
+    if not isinstance(globs, list) or not repo_allowed(
+        cwd, [g for g in globs if isinstance(g, str)]
+    ):
+        return f"repo outside allowed_repo_globs ({cwd})"
+    return None
+
+
 def on_prompt(payload: dict[str, Any]) -> None:
     sid = payload.get("session_id") or ""
     marker, mode = off_marker(sid), session_file(MODE_DIR, sid)
@@ -300,17 +314,25 @@ def on_prompt(payload: dict[str, Any]) -> None:
         )
     elif mode.exists():
         tier = mode.read_text(encoding="utf-8").strip()
-        print(
-            f"GEMINI MODE {tier} for this session: Gemini {tier} does each task's work "
-            "in place of you or a Claude subagent; you keep scoping, git, verification, "
-            f"and the report. Review or analysis: `gemini-{tier}` Agent. Code change: "
-            "task text to a scratchpad file, then "
-            f'`agy -p "$(cat <file>)" --model gemini-4-{tier} --effort high '
-            "--print-timeout 60m --dangerously-skip-permissions` "
-            "via background Bash in the session cwd, no edits of yours while it runs, "
-            "then review `git diff` and rerun the tests. `/gemini on` hands work back "
-            "to Claude."
-        )
+        raw_cwd = payload.get("cwd")
+        cwd = raw_cwd if isinstance(raw_cwd, str) and raw_cwd else os.getcwd()
+        reason = prompt_block_reason(cwd)
+        if reason:
+            print(
+                f"GEMINI BRIDGE blocked ({tier} mode, {reason}): work stays on Claude."
+            )
+        else:
+            print(
+                f"GEMINI MODE {tier} for this session: Gemini {tier} does each task's work "
+                "in place of you or a Claude subagent; you keep scoping, git, verification, "
+                f"and the report. Review or analysis: `gemini-{tier}` Agent. Code change: "
+                "task text to a scratchpad file, then "
+                f'`agy -p "$(cat <file>)" --model gemini-4-{tier} --effort high '
+                "--print-timeout 60m --dangerously-skip-permissions` "
+                "via background Bash in the session cwd, no edits of yours while it runs, "
+                "then review `git diff` and rerun the tests. `/gemini on` hands work back "
+                "to Claude."
+            )
     elif toggle:
         print(
             "GEMINI BRIDGE on for this session: work stays on Claude unless a prompt "
