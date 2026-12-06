@@ -16,9 +16,13 @@ ARCHIVE_BASE = Path(
 )
 BUNDLES = ARCHIVE_BASE / "bundles"
 PROJECTS = Path.home() / ".claude" / "projects"
+AGY_BRAIN = Path.home() / ".gemini" / "antigravity-cli" / "brain"
 TMP_GLOBS = ("/private/tmp/claude-*", "/tmp/claude-*")
 FULL_EVENTS = {"PreCompact", "SessionEnd"}
 CLAUDE_PARTS = ("subagents", "workflows", "tool-results")
+USER_REQ_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
+AGY_INGEST_STAMP = Path.home() / ".cache" / "giantmem" / "last-agy-ingest"
+AGY_INGEST_INTERVAL_SEC = 30
 SID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MAX_SIZE = "20m"
 EXCLUDES = [
@@ -83,7 +87,7 @@ def tmp_dirs(sid):
 
 
 def kind_of(rel):
-    if rel.parts[0] == "claude":
+    if rel.parts[0] in ("claude", "agy"):
         if rel.suffix == ".jsonl":
             return "transcript"
         if rel.parts[1:2] == ("workflows",) and rel.suffix == ".js":
@@ -92,6 +96,24 @@ def kind_of(rel):
         if rel.suffix.lower() in exts:
             return kind
     return "other"
+
+
+def is_agy_transcript(path):
+    if not path:
+        return False
+    s = str(path).replace("\\", "/")
+    return "/antigravity-cli/brain/" in s or s.endswith("/agy/transcript.jsonl")
+
+
+def slug_from_cwd(cwd):
+    if not cwd:
+        return "agy"
+    return re.sub(r"[^A-Za-z0-9_-]", "-", str(cwd))
+
+
+def unwrap_user_request(text):
+    m = USER_REQ_RE.search(text or "")
+    return (m.group(1) if m else (text or "")).strip()
 
 
 def marker_excludes(src):
@@ -131,7 +153,7 @@ def text_of(content):
     return ""
 
 
-def transcript_meta(transcript):
+def transcript_meta(transcript, cwd=""):
     meta = {}
     try:
         with open(transcript, encoding="utf-8") as fh:
@@ -141,6 +163,14 @@ def transcript_meta(transcript):
                 try:
                     rec = json.loads(line)
                 except ValueError:
+                    continue
+                if rec.get("type") == "USER_INPUT":
+                    if rec.get("created_at") and "started" not in meta:
+                        meta["started"] = rec["created_at"]
+                    if "first_prompt" not in meta:
+                        text = unwrap_user_request(rec.get("content") or "")
+                        if text:
+                            meta["first_prompt"] = " ".join(text.split())[:300]
                     continue
                 for key, field in (
                     ("cwd", "cwd"),
@@ -161,10 +191,12 @@ def transcript_meta(transcript):
                     meta["first_prompt"] = " ".join(text.split())[:300]
     except OSError:
         pass
+    if cwd and "cwd" not in meta:
+        meta["cwd"] = cwd
     return meta
 
 
-def write_manifest(dest, slug, sid, transcript):
+def write_manifest(dest, slug, sid, transcript, provider="claude", cwd=""):
     files = []
     for p in sorted(dest.rglob("*")):
         if p.is_file() and p.name not in (MANIFEST, LOCK):
@@ -172,17 +204,65 @@ def write_manifest(dest, slug, sid, transcript):
             files.append(
                 {"path": str(rel), "size": p.stat().st_size, "kind": kind_of(rel)}
             )
-    meta = {"session_id": sid, "slug": slug}
-    meta.update(transcript_meta(transcript) if transcript else {})
+    meta = {"session_id": sid, "slug": slug, "provider": provider}
+    meta.update(
+        transcript_meta(transcript, cwd=cwd)
+        if transcript
+        else ({"cwd": cwd} if cwd else {})
+    )
     meta["updated"] = dt.datetime.now().astimezone().isoformat(timespec="seconds")
-    meta["resume"] = f"claude --resume {sid}"
+    cli_bin = "agy" if provider == "agy" else "claude"
+    meta["resume"] = f"{cli_bin} --resume {sid}"
     meta["files"] = files
     tmp = dest / f"{MANIFEST}.tmp"
     tmp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     tmp.replace(dest / MANIFEST)
 
 
-def capture(slug, sid, srcs, full, transcript=None):
+def capture(slug, sid, srcs, full, transcript=None, provider="claude", cwd=""):
+    if provider == "agy":
+        tpath = (
+            Path(transcript)
+            if transcript
+            else AGY_BRAIN / sid / ".system_generated" / "logs" / "transcript.jsonl"
+        )
+        agy_dir = (
+            tpath.parents[2]
+            if len(tpath.parents) >= 3 and tpath.parent.name == "logs"
+            else AGY_BRAIN / sid
+        )
+        scratch = agy_dir / "scratch"
+        artifacts = [
+            p
+            for p in (sorted(agy_dir.iterdir()) if agy_dir.is_dir() else [])
+            if p.is_file() and not p.name.startswith(".")
+        ]
+        has_agy = tpath.is_file() or nonempty(scratch) or bool(artifacts)
+        if not has_agy:
+            return None
+        dest = BUNDLES / slug / sid
+        dest.mkdir(parents=True, exist_ok=True)
+        with open(dest / LOCK, "w", encoding="utf-8") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return None
+            if nonempty(scratch):
+                rsync(scratch, dest / "scratch")
+            for art in artifacts:
+                rsync(art, dest / "artifacts" / art.name)
+            if tpath.is_file():
+                rsync(tpath, dest / "agy" / "transcript.jsonl", exclude=False)
+            write_manifest(
+                dest,
+                slug,
+                sid,
+                tpath if tpath.is_file() else None,
+                provider="agy",
+                cwd=cwd,
+            )
+        return dest
+
     claude_dir = PROJECTS / slug / sid
     transcript = transcript or PROJECTS / slug / f"{sid}.jsonl"
     has_tmp = any(nonempty(s) for s in srcs)
@@ -213,12 +293,32 @@ def capture(slug, sid, srcs, full, transcript=None):
                     exclude=False,
                 )
         write_manifest(
-            dest, slug, sid, transcript if Path(transcript).is_file() else None
+            dest,
+            slug,
+            sid,
+            transcript if Path(transcript).is_file() else None,
+            provider="claude",
+            cwd=cwd,
         )
     return dest
 
 
-def worker(sid, event, transcript):
+def worker(sid, event, transcript, cwd=""):
+    if is_agy_transcript(transcript):
+        slug = slug_from_cwd(cwd)
+        dest = capture(
+            slug,
+            sid,
+            [],
+            full=True,
+            transcript=Path(transcript),
+            provider="agy",
+            cwd=cwd,
+        )
+        if dest or Path(transcript).is_file():
+            reingest_agy()
+        return
+
     srcs = tmp_dirs(sid)
     slug = (
         Path(transcript).parent.name
@@ -228,7 +328,13 @@ def worker(sid, event, transcript):
     if not slug:
         return
     dest = capture(
-        slug, sid, srcs, event in FULL_EVENTS, Path(transcript) if transcript else None
+        slug,
+        sid,
+        srcs,
+        event in FULL_EVENTS,
+        Path(transcript) if transcript else None,
+        provider="claude",
+        cwd=cwd,
     )
     # session_end_ingest runs beside this worker and can index the bundle before the final sync lands
     if dest and event == "SessionEnd":
@@ -240,6 +346,33 @@ def reingest():
     try:
         subprocess.run(
             [binary, "db", "ingest", "-s", "session-bundle"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=300,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def reingest_agy():
+    # antigravity has no SessionEnd hook, so Stop triggers incremental agy+bundle ingest (throttled)
+    now = dt.datetime.now().timestamp()
+    try:
+        if (
+            AGY_INGEST_STAMP.exists()
+            and now - AGY_INGEST_STAMP.stat().st_mtime < AGY_INGEST_INTERVAL_SEC
+        ):
+            return
+        AGY_INGEST_STAMP.parent.mkdir(parents=True, exist_ok=True)
+        AGY_INGEST_STAMP.write_text(str(int(now)), encoding="utf-8")
+    except OSError:
+        pass
+    binary = shutil.which("giantmem") or os.path.expanduser("~/.local/bin/giantmem")
+    try:
+        subprocess.run(
+            [binary, "db", "ingest", "-s", "agy-jsonl,session-bundle"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -289,6 +422,8 @@ def main():
             data["session_id"],
             data.get("hook_event_name") or "Stop",
             data.get("transcript_path") or "",
+            "--cwd",
+            data.get("cwd") or "",
         ]
     )
 
@@ -296,11 +431,12 @@ def main():
 def cli():
     ap = argparse.ArgumentParser(prog="session_bundle.py")
     ap.add_argument("--worker", nargs=3, metavar=("SID", "EVENT", "TRANSCRIPT"))
+    ap.add_argument("--cwd", default="")
     ap.add_argument("--backfill", action="store_true")
     ap.add_argument("--from", dest="roots", action="append", default=[])
     a = ap.parse_args()
     if a.worker:
-        worker(*a.worker)
+        worker(*a.worker, cwd=a.cwd)
     elif a.backfill:
         roots = a.roots or [str(p) for p in tmp_roots()]
         for dest in backfill(roots):

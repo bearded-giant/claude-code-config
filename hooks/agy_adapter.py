@@ -148,11 +148,25 @@ def to_claude_payload(event: str, data: dict) -> dict:
         ws = data.get("workspacePaths")
         if isinstance(ws, list) and ws:
             cwd = str(ws[0])
+    conv_id = data.get("conversationId") or ""
+    transcript_path = data.get("transcriptPath") or ""
+    if not transcript_path and conv_id:
+        transcript_path = str(
+            Path.home()
+            / ".gemini"
+            / "antigravity-cli"
+            / "brain"
+            / conv_id
+            / ".system_generated"
+            / "logs"
+            / "transcript.jsonl"
+        )
     claude_event = "UserPromptSubmit" if event == "PreInvocation" else event
     payload: dict = {
-        "session_id": data.get("conversationId") or "",
+        "session_id": conv_id,
+        "provider": "agy",
         "cwd": cwd,
-        "transcript_path": data.get("transcriptPath") or "",
+        "transcript_path": transcript_path,
         "hook_event_name": claude_event,
         "prompt": data.get("lastUserInput") or "",
         "stop_hook_active": bool(data.get("continuationActive"))

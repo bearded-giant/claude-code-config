@@ -118,20 +118,38 @@ def context(data):
     cwd = data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     mod = prime()
     root = mod.git_root(cwd)
+    tpath = data.get("transcript_path") or ""
+    provider = (
+        "agy"
+        if (
+            data.get("provider") == "agy"
+            or "/antigravity-cli/brain/" in tpath.replace("\\", "/")
+        )
+        else "claude"
+    )
+    if provider == "agy":
+        slug = re.sub(r"[^A-Za-z0-9_-]", "-", str(cwd)) if cwd else "agy"
+    else:
+        slug = Path(tpath).parent.name if tpath else ""
     return {
         "sid": data.get("session_id") or "",
+        "provider": provider,
         "root": root,
         "list": mod.list_name(root),
         "tmux": mod.tmux_window(),
-        "slug": Path(data.get("transcript_path") or "").parent.name,
+        "slug": slug,
     }
 
 
 def session_entry(ctx):
     now = local_now().strftime("%H:%M")
-    resume = f"claude --resume {ctx['sid']}" if ctx["sid"] else "claude --continue"
+    cli_bin = "agy" if ctx.get("provider") == "agy" else "claude"
+    resume = (
+        f"{cli_bin} --resume {ctx['sid']}" if ctx["sid"] else f"{cli_bin} --continue"
+    )
     tmux = f" · tmux {ctx['tmux']}" if ctx["tmux"] else ""
-    line = f"- {now} {ctx['list']}{tmux} · `cd {ctx['root']} && {resume}`"
+    tag = " [agy]" if cli_bin == "agy" else ""
+    line = f"- {now}{tag} {ctx['list']}{tmux} · `cd {ctx['root']} && {resume}`"
     if ctx["sid"] and ctx["slug"]:
         line += f" · [bundle](file://{BUNDLES / ctx['slug'] / ctx['sid']})"
     if ctx["sid"]:

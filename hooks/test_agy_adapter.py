@@ -324,3 +324,14 @@ def test_run_hook_sets_project_dir_and_cwd(tmp_path, monkeypatch):
     assert out == "ok"
     assert seen["env"] == str(tmp_path)
     assert Path(seen["cwd"]).resolve() == tmp_path.resolve()
+
+
+def test_to_claude_payload_fills_agy_provider_and_transcript_path():
+    mod = load_adapter()
+    payload = mod.to_claude_payload(
+        "Stop", {"conversationId": "conv-123", "cwd": "/Users/bryan/dev/foo"}
+    )
+    assert payload["provider"] == "agy"
+    assert payload["transcript_path"].endswith(
+        "/.gemini/antigravity-cli/brain/conv-123/.system_generated/logs/transcript.jsonl"
+    )

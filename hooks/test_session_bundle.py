@@ -174,6 +174,56 @@ def main() -> None:
         made = mod.backfill([str(root / "desktop")])
         assert [p.name for p in made] == ["aaaaaaaa-2222-3333-4444-555555555555"], made
 
+        # antigravity session bundles archive brain artifacts + transcript and use agy --resume
+        agy_sid = "bbbbbbbb-2222-3333-4444-555555555555"
+        agy_brain = root / "antigravity-cli" / "brain"
+        agy_dir = agy_brain / agy_sid
+        agy_transcript = agy_dir / ".system_generated" / "logs" / "transcript.jsonl"
+        write(
+            agy_transcript,
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "type": "USER_INPUT",
+                            "created_at": "2026-12-05T20:00:00Z",
+                            "content": "<USER_REQUEST>\nShip Phase 3\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nnow\n</ADDITIONAL_METADATA>",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-12-05T20:00:02Z",
+                            "model": "gemini-4-neon-high",
+                            "content": "Working on it",
+                        }
+                    ),
+                ]
+            ),
+        )
+        write(agy_dir / "scratch" / "helper.py", "print('ok')")
+        write(agy_dir / "implementation_plan.md", "# Plan")
+        agy_calls = []
+        vars(mod).update(
+            AGY_BRAIN=agy_brain,
+            reingest_agy=lambda: agy_calls.append(1),
+        )
+        mod.worker(agy_sid, "Stop", str(agy_transcript), cwd="/Users/me/dev/proj")
+        agy_dest = mod.BUNDLES / "-Users-me-dev-proj" / agy_sid
+        assert (agy_dest / "agy" / "transcript.jsonl").exists()
+        assert (agy_dest / "scratch" / "helper.py").exists()
+        assert (agy_dest / "artifacts" / "implementation_plan.md").exists()
+        agy_man = json.loads((agy_dest / "bundle.json").read_text())
+        assert agy_man["provider"] == "agy"
+        assert agy_man["cwd"] == "/Users/me/dev/proj"
+        assert agy_man["first_prompt"] == "Ship Phase 3", agy_man
+        assert agy_man["resume"] == f"agy --resume {agy_sid}"
+        agy_kinds = {f["path"]: f["kind"] for f in agy_man["files"]}
+        assert agy_kinds["agy/transcript.jsonl"] == "transcript"
+        assert agy_kinds["scratch/helper.py"] == "script"
+        assert agy_kinds["artifacts/implementation_plan.md"] == "doc"
+        assert agy_calls == [1], agy_calls
+
     print("ok")
 
 
