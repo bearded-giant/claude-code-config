@@ -105,7 +105,8 @@ step "tidelock (Gemini code-change supervisor)"
 TIDELOCK_DIR="$BRIDGE/dev/ai/tidelock"
 [ -d "$TIDELOCK_DIR/.git" ] || git clone -q https://github.com/bearded-giant/tidelock.git "$TIDELOCK_DIR"
 # CI=1: build host only, skip the contributor git hooks (no lefthook here)
-( cd "$TIDELOCK_DIR" && git pull -q --ff-only && CI=1 "$HOME/.bun/bin/bun" install --frozen-lockfile >/dev/null && "$HOME/.bun/bin/bun" run build >/dev/null )
+# package scripts call bare `bun`, which a non-login ssh shell does not have on PATH
+( cd "$TIDELOCK_DIR" && git pull -q --ff-only && export PATH="$HOME/.bun/bin:$PATH" && CI=1 bun install --frozen-lockfile >/dev/null && bun run build >/dev/null )
 # copy then rename: a running daemon keeps the old binary busy
 cp "$TIDELOCK_DIR/dist/tidelock" "$BIN/.tidelock.new" && mv -f "$BIN/.tidelock.new" "$BIN/tidelock"
 green "  $("$BIN/tidelock" --version) ($(git -C "$TIDELOCK_DIR" log -1 --format=%h))"
