@@ -63,6 +63,8 @@ if [ -d "$DOTFILES/shell" ]; then
   ssh "$VPS_HOST" 'mkdir -p ~/dotfiles && chmod 700 ~/dotfiles'
   rsync -az --delete --exclude=.DS_Store --exclude='*.bak' "$DOTFILES/shell/" "$VPS_HOST:dotfiles/shell/"
   [ -f "$DOTFILES/.creds.secret" ] && scp -q "$DOTFILES/.creds.secret" "$VPS_HOST:dotfiles/.creds.secret" && ssh "$VPS_HOST" 'chmod 600 ~/dotfiles/.creds.secret'
+  CHIP="$DOTFILES/tmux/.config/tmux/scripts/tidelock-chip.sh"
+  [ -f "$CHIP" ] && scp -q -p "$CHIP" "$VPS_HOST:dotfiles/tidelock-chip.sh"
 fi
 
 if command -v go >/dev/null; then

@@ -299,10 +299,12 @@ set -g status-right-length 90
 TMUX
   green "  doit chip added to ~/.tmux.conf status-right"
 fi
-# passive and silent with no runs: red while a question waits, yellow working, green awaiting archive
-if ! grep -q 'tidelock monitor' "$HOME/.tmux.conf"; then
-  printf '%s\n' 'set -ag status-left "#(~/.local/bin/tidelock monitor --line --once) "' >> "$HOME/.tmux.conf"
-  green "  tidelock chip added to ~/.tmux.conf status-left"
+# the laptop's chip, shipped by bootstrap-vps.sh: silent unless a run works, waits on you, or awaits archive
+CHIP="$HOME/dotfiles/tidelock-chip.sh"
+if [ -x "$CHIP" ] && ! grep -q 'tidelock-chip.sh' "$HOME/.tmux.conf"; then
+  sed -i '/tidelock monitor/d' "$HOME/.tmux.conf"
+  printf 'set -ag status-left "#(%s) "\n' "$CHIP" >> "$HOME/.tmux.conf"
+  green "  tidelock chip added to ~/.tmux.conf status-left (new tmux servers)"
 fi
 
 step "ssh key for git"
