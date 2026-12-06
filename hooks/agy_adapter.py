@@ -87,6 +87,7 @@ def normalize_model_label(model_name: str) -> str:
     for token in (
         "neon",
         "carbon",
+        "argon",
         "hydrogen",
         "flash",
         "pro",
@@ -219,10 +220,16 @@ def drain_nudges(conv_id: str) -> list[str]:
     return items
 
 
-def run_hook(name: str, claude_raw: str) -> str:
+def run_hook(name: str, claude_raw: str, cwd: str = "") -> str:
     buf = io.StringIO()
-    saved = sys.stdin
+    saved_stdin = sys.stdin
+    saved_cwd = os.getcwd()
+    saved_project_dir = os.environ.get("CLAUDE_PROJECT_DIR")
     try:
+        if cwd:
+            os.environ["CLAUDE_PROJECT_DIR"] = cwd
+            if os.path.isdir(cwd):
+                os.chdir(cwd)
         mod = _load_sibling(name)
         sys.stdin = io.StringIO(claude_raw)
         with redirect_stdout(buf):
@@ -231,7 +238,13 @@ def run_hook(name: str, claude_raw: str) -> str:
         with suppress(Exception):
             _load_sibling("_giantmem_log").log_exception(f"agy_adapter:{name}")
     finally:
-        sys.stdin = saved
+        sys.stdin = saved_stdin
+        with suppress(OSError):
+            os.chdir(saved_cwd)
+        if saved_project_dir is None:
+            os.environ.pop("CLAUDE_PROJECT_DIR", None)
+        else:
+            os.environ["CLAUDE_PROJECT_DIR"] = saved_project_dir
     return buf.getvalue().strip()
 
 
@@ -313,12 +326,13 @@ def handle(
     conv_id = agy_data.get("conversationId") or "global"
     model_label = normalize_model_label(agy_data.get("modelName") or "")
     claude_payload = to_claude_payload(event, agy_data)
+    cwd = claude_payload.get("cwd") or ""
     claude_raw = json.dumps(claude_payload)
 
     if event == "SessionStart":
         texts = []
         for h in hook_names:
-            text, _ = _extract_text_and_control(run_hook(h, claude_raw))
+            text, _ = _extract_text_and_control(run_hook(h, claude_raw, cwd))
             if text:
                 texts.append(text)
         update_tmux(tmux_state, model_label)
@@ -333,7 +347,7 @@ def handle(
         new_prompt = is_new_user_prompt(conv_id, claude_payload.get("prompt", ""))
         if new_prompt:
             for h in hook_names:
-                text, _ = _extract_text_and_control(run_hook(h, claude_raw))
+                text, _ = _extract_text_and_control(run_hook(h, claude_raw, cwd))
                 if text:
                     texts.append(text)
             update_tmux(tmux_state, model_label)
@@ -348,7 +362,7 @@ def handle(
         best_decision = ""
         reasons: list[str] = []
         for h in filter_cmd_hooks(hook_names, claude_payload):
-            _, ctrl = _extract_text_and_control(run_hook(h, claude_raw))
+            _, ctrl = _extract_text_and_control(run_hook(h, claude_raw, cwd))
             if not ctrl:
                 continue
             dec = ctrl.get("decision") or ""
@@ -370,7 +384,7 @@ def handle(
 
     if event == "PostToolUse":
         for h in filter_cmd_hooks(hook_names, claude_payload):
-            text, _ = _extract_text_and_control(run_hook(h, claude_raw))
+            text, _ = _extract_text_and_control(run_hook(h, claude_raw, cwd))
             if text:
                 enqueue_nudge(conv_id, text)
         update_tmux(tmux_state, model_label)
@@ -383,7 +397,7 @@ def handle(
             return {}
         reasons = []
         for h in hook_names:
-            _, ctrl = _extract_text_and_control(run_hook(h, claude_raw))
+            _, ctrl = _extract_text_and_control(run_hook(h, claude_raw, cwd))
             if ctrl and ctrl.get("decision") == "block":
                 reason = (ctrl.get("reason") or "").strip()
                 if reason:

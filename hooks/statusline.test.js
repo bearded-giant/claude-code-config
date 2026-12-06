@@ -4,6 +4,8 @@ const {
   visLen, clampAnsi, pie, fmtCountdown, fmtDuration,
   fitLine1, fitSolo, packLine2, charWidth, fmtPreflight, fmtMr, fmtMcp,
   matchOrg, pinAccount, badgeFor, DEFAULT_BADGES, pickOrgs, slotAccount, slotTier,
+  isAntigravity, modelLabel, modelLetter, readEffort, effortLabel, contextGauge,
+  agyQuotaGauges, agySubagents, agyTmuxState, syncPaneState,
 } = require('./statusline.js');
 
 const RST = '\x1b[0m';
@@ -333,5 +335,93 @@ test('slotTier reads the slot dir credentials file off macOS', () => {
     assert.equal(slotTier(dir, 'linux'), 'enterprise');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('antigravity model, effort, context, quota, and state helpers', () => {
+  const agy = {
+    product: 'antigravity',
+    session_id: 'agy-test-1',
+    model: { id: 'Gemini 4 Neon (High)', display_name: 'Gemini 4 Neon (High)', effort: 'high' },
+    context_window: { remaining_percentage: 85.4 },
+    quota: {
+      'gemini-weekly': { remaining_fraction: 0.9378, reset_in_seconds: 3600 * 26 },
+      'gemini-disabled': { remaining_fraction: 0.5, disabled: true },
+    },
+    subagents: [
+      { name: 'research', role: 'Codebase Researcher', status: 'running' },
+      { name: 'reviewer', role: 'Reviewer', status: 'completed' },
+    ],
+    agent_state: 'tool_use',
+  };
+  assert.equal(isAntigravity(agy), true);
+  assert.equal(isAntigravity({}), false);
+  assert.equal(modelLabel(agy), 'gemini-4-neon');
+  assert.equal(modelLetter(agy), 'neon');
+  assert.equal(modelLetter({ model: { id: 'claude-opus-4-7' } }), 'o');
+  assert.equal(readEffort(agy), 'high');
+  assert.ok(effortLabel({ model: { effort: 'max' } }).includes('max'));
+  assert.ok(contextGauge(agy).includes('85%'));
+  const quotas = agyQuotaGauges(agy.quota, false, 1000);
+  assert.equal(quotas.length, 1);
+  assert.ok(quotas[0].includes('7d'));
+  assert.ok(quotas[0].includes('6%'));
+  assert.ok(quotas[0].includes('~1d2h'));
+  assert.ok(!quotas[0].includes('disabled'));
+  assert.deepEqual(agySubagents(agy), [
+    { name: 'research', status: 'running' },
+    { name: 'reviewer', status: 'completed' },
+  ]);
+  assert.deepEqual(agyTmuxState(agy), { state: 'busy', err: null });
+  assert.deepEqual(agyTmuxState({ ...agy, tool_confirmation_pending: true }), { state: 'ask', err: null });
+  assert.deepEqual(agyTmuxState({ ...agy, agent_state: 'idle' }), { state: 'ready', err: null });
+  assert.deepEqual(agyTmuxState({ ...agy, agent_state: 'error' }), { state: 'ready', err: 'agent error' });
+});
+
+test('syncPaneState writes full agy pane metadata and deduplicates unchanged ticks', () => {
+  const prevPane = process.env.TMUX_PANE;
+  process.env.TMUX_PANE = '%999';
+  const calls = [];
+  const fakeRun = (cmd, args, opts) => {
+    calls.push({ cmd, args, harness: opts?.env?.CLAUDE_HARNESS_LABEL, model: opts?.env?.CLAUDE_MODEL_LABEL });
+  };
+  try {
+    const state = {};
+    const payload = {
+      product: 'antigravity',
+      session_id: `agy-sync-test-${process.pid}`,
+      model: { id: 'Gemini 4 Neon (High)', display_name: 'Gemini 4 Neon (High)' },
+      context_window: { remaining_percentage: 72 },
+      subagents: [{ name: 's1', status: 'running' }, { name: 's2', status: 'completed' }],
+      agent_state: 'working',
+    };
+    syncPaneState(payload, state, fakeRun);
+    assert.ok(calls.some(c => c.cmd === 'tmux' && c.args.includes('@claude_provider') && c.args.includes('agy')));
+    assert.ok(calls.some(c => c.cmd === 'tmux' && c.args.includes('@claude_ctx') && c.args.includes('72')));
+    assert.ok(calls.some(c => c.cmd === 'tmux' && c.args.includes('@claude_model') && c.args.includes('neon')));
+    assert.ok(calls.some(c => c.cmd === 'tmux' && c.args.includes('@claude_agents') && c.args.includes('1')));
+    assert.ok(calls.some(c => c.cmd === 'bash' && c.args[1] === 'busy' && c.harness === 'agy' && c.model === 'neon'));
+
+    const before = calls.length;
+    syncPaneState(payload, state, fakeRun);
+    assert.equal(calls.length, before);
+
+    syncPaneState({ ...payload, tool_confirmation_pending: true, subagents: [] }, state, fakeRun);
+    assert.ok(calls.slice(before).some(c => c.cmd === 'tmux' && c.args.includes('@claude_agents') && c.args.includes('0')));
+    assert.ok(calls.slice(before).some(c => c.cmd === 'bash' && c.args[1] === 'ask' && c.harness === 'agy'));
+
+    const beforeErr = calls.length;
+    syncPaneState({ ...payload, agent_state: 'error', subagents: [] }, state, fakeRun);
+    assert.ok(calls.slice(beforeErr).some(c => c.cmd === 'bash' && c.args[1] === 'err'));
+
+    const beforeClear = calls.length;
+    syncPaneState({ ...payload, agent_state: 'idle', subagents: [] }, state, fakeRun);
+    assert.ok(calls.slice(beforeClear).some(c => c.cmd === 'bash' && c.args[1] === 'errclear'));
+  } finally {
+    if (prevPane === undefined) delete process.env.TMUX_PANE;
+    else process.env.TMUX_PANE = prevPane;
+    try {
+      require('fs').unlinkSync(require('path').join(require('os').tmpdir(), 'claude-statusline', `agy-sync-test-${process.pid}.json`));
+    } catch (e) {}
   }
 });

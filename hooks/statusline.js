@@ -17,6 +17,7 @@ const RED = '\x1b[31m';
 const MAGENTA = '\x1b[35m';
 const PURPLE = '\x1b[38;5;135m';
 const ORANGE = '\x1b[38;5;208m';
+const BLUE = '\x1b[38;5;75m';
 const BLINK_RED = '\x1b[5;31m';
 
 const STATE_DIR = path.join(os.tmpdir(), 'claude-statusline');
@@ -121,7 +122,12 @@ function clampAnsi(s, max) {
   return out + RST;
 }
 
-function termWidth() {
+function isAntigravity(data) {
+  return Boolean(data && data.product === 'antigravity');
+}
+
+function termWidth(data) {
+  if (data && data.terminal_width > 0) return data.terminal_width;
   // COLUMNS is inherited at claude launch and goes stale on resize; tmux knows live width
   const pane = process.env.TMUX_PANE;
   if (pane) {
@@ -197,22 +203,28 @@ function modelLabel(data) {
   return s;
 }
 
-// one letter for the tmux strip: h s o f, so an idle fable/opus pane is visible before its cache goes cold
+// one letter for claude panes (h s o f), short model family for agy panes (matching agy_adapter.py)
 function modelLetter(data) {
   const raw = ((data.model || {}).id || (data.model || {}).display_name || '').toLowerCase();
+  if (!raw || raw === 'auto') return '';
+  if (isAntigravity(data)) {
+    const m = raw.match(/neon|carbon|argon|hydrogen|flash|pro|opus|sonnet|haiku/);
+    if (m) return m[0];
+    return raw.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
+  }
   const m = raw.match(/haiku|sonnet|opus|fable/);
   return m ? m[0][0] : '';
 }
 
 function readEffort(data) {
-  return String(data?.effort?.level || process.env.CLAUDE_CODE_EFFORT_LEVEL || '');
+  return String(data?.effort?.level || data?.model?.effort || process.env.CLAUDE_CODE_EFFORT_LEVEL || '');
 }
 
 function effortLabel(data) {
   const e = readEffort(data).toLowerCase();
   if (!e) return '';
   let color = DIM;
-  if (e === 'xhigh' || e === 'ultra') color = RED;
+  if (e === 'xhigh' || e === 'ultra' || e === 'max') color = RED;
   else if (e === 'high') color = ORANGE;
   else if (e === 'medium') color = YELLOW;
   else if (e === 'low' || e === 'minimal') color = GREEN;
@@ -470,24 +482,27 @@ function contextGauge(data) {
   const pct = contextRemaining(data);
   if (pct == null) return '';
 
+  const compactAt = isAntigravity(data) ? 0 : COMPACT_AT;
+
   // per-session marker (PreCompact hook in settings.json writes it); another
   // session's compact must not flash this session's badge
   let recentCompact = false;
-  if (data.session_id) {
+  const sid = data.session_id || data.conversation_id;
+  if (!isAntigravity(data) && sid) {
     try {
-      const ts = fs.readFileSync(`/tmp/claude-compact-ts-${data.session_id}`, 'utf8').trim();
+      const ts = fs.readFileSync(`/tmp/claude-compact-ts-${sid}`, 'utf8').trim();
       const elapsed = Math.floor(Date.now() / 1000) - parseInt(ts, 10);
       if (elapsed >= 0 && elapsed < 30) recentCompact = true;
     } catch (e) {}
   }
 
-  const untilCompact = Math.max(0, pct - COMPACT_AT);
+  const untilCompact = Math.max(0, pct - compactAt);
 
   if (recentCompact && untilCompact < 25) {
     return ` ${GREEN}${pie(0)} compacted${RST}`;
   }
 
-  const usedPct = Math.round(((100 - pct) / (100 - COMPACT_AT)) * 100);
+  const usedPct = Math.round(((100 - pct) / (100 - compactAt)) * 100);
 
   let color;
   if (untilCompact > 50) color = GREEN;
@@ -620,34 +635,117 @@ function saveState(sessionId, state) {
   } catch (e) {}
 }
 
-// mirror ctx and api errors onto the tmux pane so the status strip can read them
-function syncPaneState(data, state) {
+function agyQuotaGauges(quota, compact, now = Date.now() / 1000) {
+  if (!quota || typeof quota !== 'object') return [];
+  const countdown = compact ? () => '' : fmtCountdown;
+  const parts = [];
+  for (const [id, b] of Object.entries(quota)) {
+    if (!b || b.disabled || b.remaining_fraction == null) continue;
+    const used = Math.round(Math.min(100, Math.max(0, (1 - b.remaining_fraction) * 100)));
+    const label = id === 'gemini-weekly' ? '7d'
+      : id === 'gemini-daily' ? '1d'
+        : id.replace(/^gemini-/, '');
+    const resetAt = b.reset_time || (b.reset_in_seconds > 0 ? now + b.reset_in_seconds : null);
+    parts.push(`${colorForPct(used)}${label} ${pie(used)} ${used}%${countdown(resetAt, now)}${RST}`);
+  }
+  return parts.length ? [parts.join(' ')] : [];
+}
+
+function agySubagents(data) {
+  if (!Array.isArray(data?.subagents)) return [];
+  return data.subagents.map(a => ({
+    name: a.name || a.role || 'agent',
+    status: a.status === 'running' ? 'running' : 'completed',
+  }));
+}
+
+function agyTmuxState(data) {
+  if (data?.tool_confirmation_pending) return { state: 'ask', err: null };
+  switch (data?.agent_state) {
+    case 'error':
+      return { state: 'ready', err: 'agent error' };
+    case 'authenticating':
+      return { state: 'ask', err: null };
+    case 'working':
+    case 'tool_use':
+    case 'reviewing':
+    case 'initializing':
+      return { state: 'busy', err: null };
+    case 'idle':
+      return { state: 'ready', err: null };
+    default:
+      return { state: null, err: null };
+  }
+}
+
+// mirror ctx, model, provider, subagents, state, and errors onto the tmux pane
+function syncPaneState(data, state, runner = execFileSync) {
   const pane = process.env.TMUX_PANE;
-  if (!pane || !data.session_id) return;
+  const sessionId = data.session_id || data.conversation_id;
+  if (!pane || !sessionId) return;
+  const agy = isAntigravity(data);
+  const provider = agy ? 'agy' : 'claude';
   const remaining = contextRemaining(data);
-  const pct = remaining == null ? null : Math.max(0, remaining - COMPACT_AT);
-  const err = state.apiError || null;
+  const pct = remaining == null ? null : Math.max(0, remaining - (agy ? 0 : COMPACT_AT));
+  const derived = agy ? agyTmuxState(data) : { state: null, err: state.apiError || null };
+  const err = derived.err;
+  const paneState = derived.state;
   const model = modelLetter(data);
+  const agents = agy && Array.isArray(data.subagents)
+    ? data.subagents.filter(a => a && a.status === 'running').length
+    : null;
+
+  const prevProvider = state.paneProvider ?? '';
   const prevCtx = state.paneCtx ?? null;
   const prevErr = state.paneErr ?? null;
   const prevModel = state.paneModel ?? '';
-  if (pct === prevCtx && err === prevErr && model === prevModel) return;
+  const prevAgents = state.paneAgents ?? null;
+  const prevState = state.paneState ?? null;
+
+  if (
+    provider === prevProvider &&
+    pct === prevCtx &&
+    err === prevErr &&
+    model === prevModel &&
+    agents === prevAgents &&
+    paneState === prevState
+  ) {
+    return;
+  }
+
   const hook = path.join(__dirname, 'claude_tmux_state.sh');
+  const hookEnv = {
+    ...process.env,
+    CLAUDE_HARNESS_LABEL: provider,
+    ...(model ? { CLAUDE_MODEL_LABEL: model } : {}),
+  };
   try {
-    if (pct !== prevCtx && pct != null) {
-      execFileSync('tmux', ['set-option', '-p', '-t', pane, '@claude_ctx', String(pct)], { timeout: 120 });
+    if (provider !== prevProvider) {
+      runner('tmux', ['set-option', '-p', '-t', pane, '@claude_provider', provider], { timeout: 120 });
     }
-    if (err !== prevErr) {
-      execFileSync('bash', err ? [hook, 'err', err] : [hook, 'errclear'], { input: '', timeout: 500 });
+    if (pct !== prevCtx && pct != null) {
+      runner('tmux', ['set-option', '-p', '-t', pane, '@claude_ctx', String(pct)], { timeout: 120 });
     }
     if (model !== prevModel && model) {
-      execFileSync('tmux', ['set-option', '-p', '-t', pane, '@claude_model', model], { timeout: 120 });
+      runner('tmux', ['set-option', '-p', '-t', pane, '@claude_model', model], { timeout: 120 });
     }
+    if (agents !== prevAgents && agents != null) {
+      runner('tmux', ['set-option', '-p', '-t', pane, '@claude_agents', String(agents)], { timeout: 120 });
+    }
+    if (paneState !== prevState && paneState) {
+      runner('bash', [hook, paneState], { input: '', env: hookEnv, timeout: 500 });
+    }
+    if (err !== prevErr) {
+      runner('bash', err ? [hook, 'err', err] : [hook, 'errclear'], { input: '', env: hookEnv, timeout: 500 });
+    }
+    state.paneProvider = provider;
     state.paneCtx = pct;
     state.paneErr = err;
     state.paneModel = model;
+    state.paneAgents = agents;
+    state.paneState = paneState;
     if (state.offset == null) state.offset = 0;
-    saveState(data.session_id, state);
+    saveState(sessionId, state);
   } catch (e) {}
 }
 
@@ -828,7 +926,7 @@ function fmtAgents(agents) {
   const parts = [];
   for (const a of running) {
     const elapsed = a.startTime ? fmtDurationShort(Date.now() - new Date(a.startTime).getTime()) : '';
-    parts.push(`${MAGENTA}${a.name}(${elapsed})${RST}`);
+    parts.push(`${MAGENTA}${a.name}${elapsed ? `(${elapsed})` : ''}${RST}`);
   }
   if (completed.length && !running.length) {
     parts.push(`${DIM}agents:${completed.length}${RST}`);
@@ -1054,21 +1152,31 @@ const renderTick = () => {
       modelPart = `${inner} ${DIM}\u2502${RST} `;
     }
 
-    const transcript = parseTranscript(data.transcript_path, data.session_id);
+    const agy = isAntigravity(data);
+    const sessionId = data.session_id || data.conversation_id || '';
+    const transcript = agy
+      ? (sessionId ? loadState(sessionId) : { tools: [], agents: [], messageCount: 0, skills: [] })
+      : parseTranscript(data.transcript_path, sessionId);
 
     const badges = cfg.badges || DEFAULT_BADGES;
-    const account = sessionAccount(data, transcript, badges);
-    const acct = badgeFor(account, badges);
-    const acctPart = acct ? `${acct} ${DIM}\u2502${RST} ` : '';
-    const orgId = (account && account.uuid) || '';
+    let acctPart = '';
+    let orgId = '';
+    if (agy) {
+      acctPart = `${BLUE}[AGY]${RST} ${DIM}\u2502${RST} `;
+    } else {
+      const account = sessionAccount(data, transcript, badges);
+      const acct = badgeFor(account, badges);
+      acctPart = acct ? `${acct} ${DIM}\u2502${RST} ` : '';
+      orgId = (account && account.uuid) || '';
+    }
 
-    const width = termWidth() - 1;
+    const width = termWidth(data) - 1;
     const seg = {
       acctPart, modelPart, branchPart, ctx,
       displayPath,
       shortPath: pathParts[pathParts.length - 1] || displayPath,
-      usage: usageGauges(false, cfg.models, orgId),
-      usageCompact: usageGauges(true, cfg.models, orgId),
+      usage: agy ? agyQuotaGauges(data.quota, false) : usageGauges(false, cfg.models, orgId),
+      usageCompact: agy ? agyQuotaGauges(data.quota, true) : usageGauges(true, cfg.models, orgId),
     };
     const fit = fitLine1(width, seg);
     let line1 = fit.line1;
@@ -1088,6 +1196,10 @@ const renderTick = () => {
 
     if (cfg.duration && cost.total_duration_ms) {
       parts.push(`${DIM}${fmtDuration(cost.total_duration_ms)}${RST}`);
+    }
+
+    if (agy && cost.total_usd > 0) {
+      parts.push(`${DIM}$${cost.total_usd.toFixed(2)}${RST}`);
     }
 
     if (cfg.lines) {
@@ -1111,8 +1223,14 @@ const renderTick = () => {
     }
 
     if (cfg.agents) {
-      const agentStr = fmtAgents(transcript.agents);
+      const agentStr = fmtAgents(agy ? agySubagents(data) : transcript.agents);
       if (agentStr) parts.push(agentStr);
+    }
+
+    if (agy) {
+      if (data.task_count > 0) parts.push(`${CYAN}tasks:${data.task_count}${RST}`);
+      if (data.artifact_count > 0) parts.push(`${DIM}art:${data.artifact_count}${RST}`);
+      if (data.cycle_mode) parts.push(`${DIM}${data.cycle_mode}${RST}`);
     }
 
     // giantmem status (cached 30s, never blocks)
@@ -1129,7 +1247,7 @@ const renderTick = () => {
       const mrStr = fmtMr(mrStatus(git.root, git.branch));
       if (mrStr) parts.push(mrStr);
     }
-    if (cfg.mcp) {
+    if (cfg.mcp && !agy) {
       const mcpStr = fmtMcp(mcpStatus(data.workspace?.project_dir || dir));
       if (mcpStr) parts.push(mcpStr);
     }
@@ -1143,8 +1261,8 @@ const renderTick = () => {
 
     // persist line 2 so it survives ticks with missing data; keyed by session
     // so concurrent sessions never render each other's stats
-    if (data.session_id) {
-      const line2Cache = path.join(STATE_DIR, `line2-cache-${data.session_id}.txt`);
+    if (sessionId) {
+      const line2Cache = path.join(STATE_DIR, `line2-cache-${sessionId}.txt`);
       if (line2) {
         try { fs.mkdirSync(STATE_DIR, { recursive: true }); fs.writeFileSync(line2Cache, line2); } catch (e) {}
       } else {
@@ -1185,4 +1303,6 @@ module.exports = {
   visLen, clampAnsi, pie, fmtCountdown, fmtDuration, fmtDurationShort,
   buildLine1, fitLine1, fitSolo, packLine2, isStale, fmtToolFeed, charWidth,
   fmtPreflight, fmtMr, fmtMcp, matchOrg, pinAccount, badgeFor, DEFAULT_BADGES, pickOrgs, slotAccount, slotTier,
+  isAntigravity, modelLabel, modelLetter, readEffort, effortLabel, contextGauge,
+  agyQuotaGauges, agySubagents, agyTmuxState, syncPaneState,
 };

@@ -200,7 +200,9 @@ def test_preinvocation_deduplicates_per_user_prompt(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "NUDGE_QUEUE_DIR", tmp_path / "q")
     calls = []
     monkeypatch.setattr(
-        mod, "run_hook", lambda name, raw: calls.append(name) or f"hi:{name}"
+        mod,
+        "run_hook",
+        lambda name, raw, cwd="": calls.append((name, cwd)) or f"hi:{name}",
     )
 
     first = mod.handle(
@@ -218,7 +220,7 @@ def test_preinvocation_deduplicates_per_user_prompt(tmp_path, monkeypatch):
         ["standing_constraints"],
         {"conversationId": "conv-dup", "cwd": "/tmp", "lastUserInput": "prompt two"},
     )
-    assert calls == ["standing_constraints", "standing_constraints"]
+    assert calls == [("standing_constraints", "/tmp"), ("standing_constraints", "/tmp")]
     assert (
         first["injectSteps"][0]["systemMessage"]["systemMessage"]
         == "hi:standing_constraints"
@@ -302,3 +304,23 @@ def test_stop_translates_block_to_continue_and_respects_continuation_active(tmp_
         },
     )
     assert canceled == {}
+
+
+def test_run_hook_sets_project_dir_and_cwd(tmp_path, monkeypatch):
+    mod = load_adapter()
+    seen = {}
+
+    class FakeMod:
+        @staticmethod
+        def main():
+            import os
+
+            seen["env"] = os.environ.get("CLAUDE_PROJECT_DIR")
+            seen["cwd"] = os.getcwd()
+            print("ok")
+
+    monkeypatch.setattr(mod, "_load_sibling", lambda name: FakeMod)
+    out = mod.run_hook("fake", "{}", str(tmp_path))
+    assert out == "ok"
+    assert seen["env"] == str(tmp_path)
+    assert Path(seen["cwd"]).resolve() == tmp_path.resolve()

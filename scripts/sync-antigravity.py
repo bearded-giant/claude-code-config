@@ -553,7 +553,9 @@ def build_mcp_config(
     return {"mcpServers": dict(sorted(merged.items()))}
 
 
-def build_cli_settings(settings: dict, existing_cli: dict) -> dict:
+def build_cli_settings(
+    settings: dict, existing_cli: dict, repo_dir: Path | None = None
+) -> dict:
     merged = (
         json.loads(json.dumps(existing_cli)) if isinstance(existing_cli, dict) else {}
     )
@@ -570,6 +572,14 @@ def build_cli_settings(settings: dict, existing_cli: dict) -> dict:
         merged["showTips"] = False
     if settings.get("feedbackDrafts") == "off":
         merged["showFeedbackSurvey"] = False
+    if repo_dir is not None and settings.get("statusLine"):
+        status_script = (repo_dir / "hooks" / "statusline.js").resolve()
+        if status_script.exists():
+            existing_sl = merged.get("statusLine")
+            sl = dict(existing_sl) if isinstance(existing_sl, dict) else {}
+            sl["type"] = "command"
+            sl["command"] = f"node {status_script}"
+            merged["statusLine"] = sl
     return merged
 
 
@@ -836,7 +846,7 @@ def sync(
         changes.append(f"write {mcp_path}")
 
     cli_path = cli_dir / "settings.json"
-    cli_cfg = build_cli_settings(settings, _load_json(cli_path))
+    cli_cfg = build_cli_settings(settings, _load_json(cli_path), repo_dir=repo_dir)
     if _write_if_changed(
         cli_path, json.dumps(cli_cfg, indent=2) + "\n", dry_run, check, backup=True
     ):

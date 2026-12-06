@@ -157,3 +157,21 @@ def test_full_sync_is_idempotent_and_preserves_home_keys(tmp_path):
     assert cli_json["allowNonWorkspaceAccess"] is True
     assert cli_json["showTips"] is False
     assert cli_json["showFeedbackSurvey"] is False
+    assert cli_json["statusLine"] == {
+        "type": "command",
+        "command": f"node {(REPO / 'hooks' / 'statusline.js').resolve()}",
+    }
+
+    # preserves user overrides on statusLine while keeping command synced
+    (cli_dir / "settings.json").write_text(
+        json.dumps({"statusLine": {"enabled": False, "padding": 1}}),
+        encoding="utf-8",
+    )
+    mod.sync(REPO, gemini_dir, claude_json, stow_pkg_dir=stow_pkg, quiet=True)
+    updated_cli = json.loads((cli_dir / "settings.json").read_text(encoding="utf-8"))
+    assert updated_cli["statusLine"]["enabled"] is False
+    assert updated_cli["statusLine"]["padding"] == 1
+    assert (
+        updated_cli["statusLine"]["command"]
+        == f"node {(REPO / 'hooks' / 'statusline.js').resolve()}"
+    )
