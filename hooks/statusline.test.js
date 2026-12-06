@@ -346,6 +346,7 @@ test('antigravity model, effort, context, quota, and state helpers', () => {
     context_window: { remaining_percentage: 85.4 },
     quota: {
       'gemini-weekly': { remaining_fraction: 0.9378, reset_in_seconds: 3600 * 26 },
+      'gemini-credits': { remaining_amount: 42 },
       'gemini-disabled': { remaining_fraction: 0.5, disabled: true },
     },
     subagents: [
@@ -367,12 +368,14 @@ test('antigravity model, effort, context, quota, and state helpers', () => {
   assert.ok(quotas[0].includes('7d'));
   assert.ok(quotas[0].includes('6%'));
   assert.ok(quotas[0].includes('~1d2h'));
+  assert.ok(quotas[0].includes('credits 42'));
   assert.ok(!quotas[0].includes('disabled'));
   assert.deepEqual(agySubagents(agy), [
     { name: 'research', status: 'running' },
     { name: 'reviewer', status: 'completed' },
   ]);
   assert.deepEqual(agyTmuxState(agy), { state: 'busy', err: null });
+  assert.deepEqual(agyTmuxState({ ...agy, agent_state: 'thinking' }), { state: 'busy', err: null });
   assert.deepEqual(agyTmuxState({ ...agy, tool_confirmation_pending: true }), { state: 'ask', err: null });
   assert.deepEqual(agyTmuxState({ ...agy, agent_state: 'idle' }), { state: 'ready', err: null });
   assert.deepEqual(agyTmuxState({ ...agy, agent_state: 'error' }), { state: 'ready', err: 'agent error' });

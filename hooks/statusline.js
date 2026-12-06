@@ -640,13 +640,17 @@ function agyQuotaGauges(quota, compact, now = Date.now() / 1000) {
   const countdown = compact ? () => '' : fmtCountdown;
   const parts = [];
   for (const [id, b] of Object.entries(quota)) {
-    if (!b || b.disabled || b.remaining_fraction == null) continue;
-    const used = Math.round(Math.min(100, Math.max(0, (1 - b.remaining_fraction) * 100)));
+    if (!b || b.disabled) continue;
     const label = id === 'gemini-weekly' ? '7d'
       : id === 'gemini-daily' ? '1d'
         : id.replace(/^gemini-/, '');
     const resetAt = b.reset_time || (b.reset_in_seconds > 0 ? now + b.reset_in_seconds : null);
-    parts.push(`${colorForPct(used)}${label} ${pie(used)} ${used}%${countdown(resetAt, now)}${RST}`);
+    if (b.remaining_fraction != null) {
+      const used = Math.round(Math.min(100, Math.max(0, (1 - b.remaining_fraction) * 100)));
+      parts.push(`${colorForPct(used)}${label} ${pie(used)} ${used}%${countdown(resetAt, now)}${RST}`);
+    } else if (b.remaining_amount != null) {
+      parts.push(`${CYAN}${label} ${b.remaining_amount}${countdown(resetAt, now)}${RST}`);
+    }
   }
   return parts.length ? [parts.join(' ')] : [];
 }
@@ -667,6 +671,7 @@ function agyTmuxState(data) {
     case 'authenticating':
       return { state: 'ask', err: null };
     case 'working':
+    case 'thinking':
     case 'tool_use':
     case 'reviewing':
     case 'initializing':
