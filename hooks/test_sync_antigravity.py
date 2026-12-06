@@ -125,6 +125,7 @@ def test_full_sync_is_idempotent_and_preserves_home_keys(tmp_path):
     assert isinstance(spec["PreToolUse"], list) and "matcher" in spec["PreToolUse"][0]
     assert isinstance(spec["PostToolUse"], list) and "matcher" in spec["PostToolUse"][0]
     assert isinstance(spec["Stop"], list) and "command" in spec["Stop"][0]
+    assert "session_label" not in json.dumps(hooks_json)
 
     mcp_json = json.loads((cfg_dir / "mcp_config.json").read_text(encoding="utf-8"))
     servers = mcp_json["mcpServers"]

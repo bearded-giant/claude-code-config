@@ -131,6 +131,10 @@ def main():
         return
     if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli") != "cli":
         return
+    if data.get("provider") == "agy" or "/antigravity-cli/brain/" in (
+        data.get("transcript_path") or ""
+    ).replace("\\", "/"):
+        return
     sid = re.sub(r"[^A-Za-z0-9_-]", "", data.get("session_id") or "")
     if not sid:
         return

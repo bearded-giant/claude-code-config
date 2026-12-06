@@ -353,7 +353,7 @@ def build_hooks_config(repo_dir: Path) -> dict:
                     "command": (
                         f"python3 {adapter} --event SessionStart --tmux ready "
                         "workspace_session_hook ensure_personal_claude session_prime "
-                        "session_label doit_session_prime daily_note memory_ingest"
+                        "doit_session_prime daily_note memory_ingest"
                     ),
                     "timeout": 20,
                 },
@@ -363,7 +363,7 @@ def build_hooks_config(repo_dir: Path) -> dict:
                     "type": "command",
                     "command": (
                         f"python3 {adapter} --event PreInvocation --tmux submit "
-                        "standing_constraints giantmem_recall auto_mode session_label"
+                        "standing_constraints giantmem_recall auto_mode"
                     ),
                     "timeout": 15,
                 }

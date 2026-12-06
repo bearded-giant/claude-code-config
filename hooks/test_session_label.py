@@ -172,9 +172,18 @@ def colors(d):
     run({**ups, "session_id": "c3", "transcript_path": str(colored)}, **env)
     run(
         {"hook_event_name": "SessionStart", "session_id": "c4", "source": "startup"},
-        **env
+        **env,
     )
     run({**ups, "session_id": "c5"}, CLAUDE_PROJECT_DIR=str(root))
+    run({**ups, "session_id": "c6", "provider": "agy"}, **env)
+    run(
+        {
+            **ups,
+            "session_id": "c7",
+            "transcript_path": "/Users/me/.gemini/antigravity-cli/brain/c7/.system_generated/logs/transcript.jsonl",
+        },
+        **env,
+    )
     assert len(SENT) == 2, SENT
 
 
