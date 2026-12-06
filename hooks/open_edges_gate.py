@@ -139,30 +139,13 @@ COMPILED = [(tag, re.compile(rx, re.IGNORECASE)) for tag, rx in SHAPES]
 
 
 def last_assistant_text(transcript_path):
-    texts = []
-    try:
-        with open(os.path.expanduser(transcript_path), encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    entry = json.loads(line)
-                except ValueError:
-                    continue
-                kind = entry.get("type")
-                if kind == "user":
-                    texts = []
-                elif kind == "assistant":
-                    content = entry.get("message", {}).get("content")
-                    if isinstance(content, str):
-                        texts.append(content)
-                    elif isinstance(content, list):
-                        texts.extend(
-                            c.get("text", "")
-                            for c in content
-                            if isinstance(c, dict) and c.get("type") == "text"
-                        )
-    except OSError:
-        return ""
-    return "\n".join(t for t in texts if t)
+    spec = importlib.util.spec_from_file_location(
+        "_transcript", Path(__file__).with_name("_transcript.py")
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.last_assistant_text(transcript_path)
 
 
 def edge_items(text):

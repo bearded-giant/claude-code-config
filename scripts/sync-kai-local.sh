@@ -30,7 +30,7 @@ for e in "$SRC"/*; do
 done
 
 for s in "${SKILLS[@]}"; do
-  if [ -d "$SRC/skills/$s" ]; then cp -R "$SRC/skills/$s" "$OUT/skills/"; else echo "warn: skill not upstream: $s" >&2; fi
+  if [ -d "$SRC/skills/$s" ]; then cp -RL "$SRC/skills/$s" "$OUT/skills/"; else echo "warn: skill not upstream: $s" >&2; fi
 done
 for a in "${AGENTS[@]}"; do
   if [ -f "$SRC/agents/$a.md" ]; then cp "$SRC/agents/$a.md" "$OUT/agents/"; else echo "warn: agent not upstream: $a" >&2; fi
@@ -58,3 +58,8 @@ echo "kai-local: ${#SKILLS[@]}/$total skills, ${#AGENTS[@]} agents, ${#MCPS[@]} 
 claude plugin uninstall kai@kai-local >/dev/null 2>&1 || true
 claude plugin install kai@kai-local >/dev/null
 echo "kai-local: reinstalled into plugin cache (restart claude sessions to load)"
+
+if command -v agy >/dev/null 2>&1; then
+  python3 "$(dirname "$0")/sync-antigravity.py" --include-plugins --quiet
+  echo "kai-local: imported into antigravity plugins"
+fi

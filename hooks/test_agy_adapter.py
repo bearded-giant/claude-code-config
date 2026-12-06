@@ -1,0 +1,290 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+HOOKS = Path(__file__).resolve().parent
+
+
+def load_adapter():
+    spec = importlib.util.spec_from_file_location(
+        "agy_adapter", HOOKS / "agy_adapter.py"
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_tidelock_worktree_allows_pretooluse_and_noops_other_events():
+    mod = load_adapter()
+    out = mod.handle(
+        "PreToolUse",
+        ["guard_env_files"],
+        {
+            "conversationId": "c1",
+            "cwd": "/Users/bryan/dev/repo/.claude/worktrees/my-run",
+            "toolCall": {
+                "id": "t1",
+                "name": "read_file",
+                "args": {"Path": "/tmp/.env"},
+            },
+        },
+    )
+    assert out == {"decision": "allow"}
+    assert (
+        mod.handle(
+            "SessionStart",
+            ["session_prime"],
+            {
+                "conversationId": "c1",
+                "cwd": "/Users/bryan/dev/repo/.claude/worktrees/my-run",
+            },
+        )
+        == {}
+    )
+
+
+def test_tidelock_bare_worktree_allows_pretooluse():
+    mod = load_adapter()
+    out = mod.handle(
+        "PreToolUse",
+        ["guard_env_files"],
+        {
+            "conversationId": "c2",
+            "cwd": "/Users/bryan/dev/app-wt/.bare/.claude/worktrees/run-1",
+            "toolCall": {
+                "id": "t1",
+                "name": "read_file",
+                "args": {"Path": "/tmp/.env"},
+            },
+        },
+    )
+    assert out == {"decision": "allow"}
+
+
+def test_pretooluse_passthrough_returns_allow():
+    mod = load_adapter()
+    out = mod.handle(
+        "PreToolUse",
+        ["guard_env_files"],
+        {
+            "conversationId": "c-pass",
+            "cwd": "/tmp",
+            "toolCall": {
+                "id": "t1",
+                "name": "read_file",
+                "args": {"Path": "/tmp/app/main.py"},
+            },
+        },
+    )
+    assert out == {"decision": "allow"}
+
+
+def test_normalize_model_label():
+    mod = load_adapter()
+    assert mod.normalize_model_label("gemini-4-neon") == "neon"
+    assert mod.normalize_model_label("Gemini 4 Carbon (High)") == "carbon"
+    assert mod.normalize_model_label("auto") == ""
+
+
+def test_pretooluse_env_guard_asks():
+    mod = load_adapter()
+    out = mod.handle(
+        "PreToolUse",
+        ["guard_env_files"],
+        {
+            "conversationId": "c-env",
+            "cwd": "/tmp",
+            "toolCall": {
+                "id": "t1",
+                "name": "read_file",
+                "args": {"Path": "/tmp/app/.env"},
+            },
+        },
+    )
+    assert out["decision"] == "ask"
+    assert ".env" in out["reason"]
+
+
+def test_pretooluse_voice_gate_denies_bad_glab_comment():
+    mod = load_adapter()
+    out = mod.handle(
+        "PreToolUse",
+        ["voice_gate"],
+        {
+            "conversationId": "c-voice",
+            "cwd": "/tmp",
+            "toolCall": {
+                "id": "t1",
+                "name": "run_command",
+                "args": {
+                    "CommandLine": 'glab mr note 12 -m "I think this is a great work — hope this helps!"'
+                },
+            },
+        },
+    )
+    assert out["decision"] == "deny"
+    assert "voice gate" in out["reason"]
+
+
+def test_pretooluse_voice_gate_maps_slack_mcp():
+    mod = load_adapter()
+    tool_name, tool_input = mod.translate_tool_call(
+        {
+            "name": "call_mcp_tool",
+            "args": {
+                "ServerName": "slack",
+                "ToolName": "slack_send_message",
+                "Arguments": {"message": "Hope this helps — great work!"},
+            },
+        }
+    )
+    assert tool_name == "mcp__plugin_slack_slack__slack_send_message"
+    assert tool_input["message"].startswith("Hope")
+
+
+def test_posttooluse_queues_nudge_and_preinvocation_drains(tmp_path, monkeypatch):
+    mod = load_adapter()
+    monkeypatch.setattr(mod, "NUDGE_QUEUE_DIR", tmp_path / "q")
+    monkeypatch.setattr(mod, "PROMPT_STATE_DIR", tmp_path / "p")
+
+    post_out = mod.handle(
+        "PostToolUse",
+        ["code_comment_nudge"],
+        {
+            "conversationId": "conv-nudge",
+            "cwd": "/tmp",
+            "toolCall": {
+                "id": "t1",
+                "name": "write_file",
+                "args": {
+                    "Path": str(tmp_path / "app.py"),
+                    "Content": "def foo():\n    '''bad docstring'''\n    return 1\n",
+                },
+            },
+        },
+    )
+    assert post_out == {}
+
+    pre_out = mod.handle(
+        "PreInvocation",
+        [],
+        {
+            "conversationId": "conv-nudge",
+            "cwd": "/tmp",
+            "lastUserInput": "same prompt",
+        },
+    )
+    steps = pre_out.get("injectSteps") or []
+    assert len(steps) == 1
+    assert "docstring" in steps[0]["systemMessage"]["systemMessage"].lower()
+
+    # second PreInvocation with no new nudge and same prompt emits {}
+    pre_out2 = mod.handle(
+        "PreInvocation",
+        [],
+        {
+            "conversationId": "conv-nudge",
+            "cwd": "/tmp",
+            "lastUserInput": "same prompt",
+        },
+    )
+    assert pre_out2 == {}
+
+
+def test_preinvocation_deduplicates_per_user_prompt(tmp_path, monkeypatch):
+    mod = load_adapter()
+    monkeypatch.setattr(mod, "PROMPT_STATE_DIR", tmp_path / "p")
+    monkeypatch.setattr(mod, "NUDGE_QUEUE_DIR", tmp_path / "q")
+    calls = []
+    monkeypatch.setattr(
+        mod, "run_hook", lambda name, raw: calls.append(name) or f"hi:{name}"
+    )
+
+    first = mod.handle(
+        "PreInvocation",
+        ["standing_constraints"],
+        {"conversationId": "conv-dup", "cwd": "/tmp", "lastUserInput": "prompt one"},
+    )
+    second = mod.handle(
+        "PreInvocation",
+        ["standing_constraints"],
+        {"conversationId": "conv-dup", "cwd": "/tmp", "lastUserInput": "prompt one"},
+    )
+    third = mod.handle(
+        "PreInvocation",
+        ["standing_constraints"],
+        {"conversationId": "conv-dup", "cwd": "/tmp", "lastUserInput": "prompt two"},
+    )
+    assert calls == ["standing_constraints", "standing_constraints"]
+    assert (
+        first["injectSteps"][0]["systemMessage"]["systemMessage"]
+        == "hi:standing_constraints"
+    )
+    assert second == {}
+    assert (
+        third["injectSteps"][0]["systemMessage"]["systemMessage"]
+        == "hi:standing_constraints"
+    )
+
+
+def test_stop_translates_block_to_continue_and_respects_continuation_active(tmp_path):
+    mod = load_adapter()
+    transcript = tmp_path / "t.jsonl"
+    transcript.write_text(
+        "\n".join(
+            [
+                json.dumps({"type": "USER_INPUT", "content": "check it"}),
+                json.dumps(
+                    {
+                        "type": "PLANNER_RESPONSE",
+                        "content": "## Open edges\n- I haven't tested the endpoint yet.",
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    first = mod.handle(
+        "Stop",
+        ["open_edges_gate"],
+        {
+            "conversationId": "conv-stop",
+            "cwd": "/tmp",
+            "transcriptPath": str(transcript),
+            "terminationReason": "NO_TOOL_CALL",
+            "continuationActive": False,
+        },
+    )
+    assert first["decision"] == "continue"
+    assert "open_edges_gate" in first["reason"]
+
+    retry = mod.handle(
+        "Stop",
+        ["open_edges_gate"],
+        {
+            "conversationId": "conv-stop",
+            "cwd": "/tmp",
+            "transcriptPath": str(transcript),
+            "terminationReason": "NO_TOOL_CALL",
+            "continuationActive": True,
+        },
+    )
+    assert retry == {}
+
+    canceled = mod.handle(
+        "Stop",
+        ["open_edges_gate"],
+        {
+            "conversationId": "conv-stop",
+            "cwd": "/tmp",
+            "transcriptPath": str(transcript),
+            "terminationReason": "USER_CANCELED",
+            "continuationActive": False,
+        },
+    )
+    assert canceled == {}

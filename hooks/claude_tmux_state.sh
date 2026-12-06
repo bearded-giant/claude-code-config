@@ -8,19 +8,24 @@ t=(-p -t "$TMUX_PANE")
 toast() {
 	# the pane on screen needs no nudge; everything off screen does
 	[[ "$(tmux display -p -t "$TMUX_PANE" '#{&&:#{pane_active},#{&&:#{window_active},#{session_attached}}}')" == 1 ]] && return 0
-	tmux display-message -d 4000 -t "$TMUX_PANE" "claude $1: #{session_name}:#{window_index} #{b:pane_current_path}"
+	tmux display-message -d 4000 -t "$TMUX_PANE" "${CLAUDE_HARNESS_LABEL:-claude} $1: #{session_name}:#{window_index} #{b:pane_current_path}"
+}
+set_meta() {
+	tmux set-option "${t[@]}" @claude_provider "${CLAUDE_HARNESS_LABEL:-claude}"
+	[[ -n "${CLAUDE_MODEL_LABEL:-}" ]] && tmux set-option "${t[@]}" @claude_model "$CLAUDE_MODEL_LABEL"
 }
 case "${1:-}" in
 off)
 	tmux set-option "${t[@]}" -u @claude_state \; set-option "${t[@]}" -u @claude_state_at \; \
 		set-option "${t[@]}" -u @claude_attention \; set-option "${t[@]}" -u @claude_attention_sent \; set-option "${t[@]}" -u @claude_attention_ack \; \
 		set-option "${t[@]}" -u @claude_agents \; set-option "${t[@]}" -u @claude_ctx \; set-option "${t[@]}" -u @claude_err \; set-option "${t[@]}" -u @claude_model \; \
-		set-option "${t[@]}" -u @doit-pane-list \; set-option "${t[@]}" -u @claude_session_id
+		set-option "${t[@]}" -u @claude_provider \; set-option "${t[@]}" -u @doit-pane-list \; set-option "${t[@]}" -u @claude_session_id
 	;;
 submit)
 	# a /loop tick submits too, so babysit re-raises attention on every run while something is pending
 	tmux set-option "${t[@]}" -u @claude_attention \; set-option "${t[@]}" @claude_agents 0 \; \
 		set-option "${t[@]}" @claude_state busy \; set-option "${t[@]}" @claude_state_at "$(date +%s)"
+	set_meta
 	;;
 agent+|agent-)
 	n=$(tmux show-option -pv -t "$TMUX_PANE" @claude_agents 2>/dev/null)
@@ -37,6 +42,7 @@ errclear)
 	;;
 *)
 	tmux set-option "${t[@]}" @claude_state "$1" \; set-option "${t[@]}" @claude_state_at "$(date +%s)"
+	set_meta
 	[[ "$1" == ask || "$1" == ready ]] && toast "$1"
 	;;
 esac 2>/dev/null

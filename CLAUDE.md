@@ -86,7 +86,7 @@ Session working files (scratchpad, background Bash outputs, subagent transcripts
 Trigger (any): renamed/removed/added slash command, skill, agent, hook, CLI flag, env var, or config key; changed args, flags, return shape, or trigger phrase of a public command/skill/script. MUST sync in the same edit batch: `grep -r '<old-name>'` across repo root, `docs/`, `.giantmem/`, `commands/`, `agents/`, `skills/`, `README*`; patch each ref inline, keep existing tone; same commit as the rename/removal. Skip if internal (private helper rename, no external surface).
 
 ## Stow
-GNU stow. NEVER edit files in `~/.config` or other home locations directly: edit source repo, re-stow. Claude config `~/dev/claude-code-config/` → `~/.claude`; Wezterm `~/dotfiles/wezterm/.config/wezterm/`; shell `~/dotfiles/shell/.bashrc`; tmux `~/dotfiles/tmux/.config/tmux/`.
+GNU stow. NEVER edit files in `~/.config` or other home locations directly: edit source repo, re-stow. Claude config `~/dev/claude-code-config/` → `~/.claude` (and `scripts/sync-antigravity.py` builds the gitignored `antigravity/` package here and GNU-stows it into `~/.gemini/config/` on `./install.sh` and Antigravity `SessionStart`, merging only `mcp_config.json` and CLI `settings.json` in place); Wezterm `~/dotfiles/wezterm/.config/wezterm/`; shell `~/dotfiles/shell/.bashrc`; tmux `~/dotfiles/tmux/.config/tmux/`.
 
 ## Repo Map
 @config/repos.csv

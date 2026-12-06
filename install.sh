@@ -112,6 +112,12 @@ green "  stowed: $CONFIG_DIR -> ~/.claude"
 
 # settings.json is ignored by stow; seed or merge the live copy now so verify passes
 python3 "$CONFIG_DIR/hooks/sync_settings.py"
+
+if command -v agy &>/dev/null || [ -d "$HOME/.gemini" ]; then
+    echo "projecting config for antigravity..."
+    python3 "$CONFIG_DIR/scripts/sync-antigravity.py" --include-plugins
+    green "  projected: $CONFIG_DIR -> ~/.gemini/config"
+fi
 echo ""
 
 # -- symlink scripts/ccmd into ~/.local/bin -----------------------------------
@@ -171,6 +177,12 @@ ok=0
 [ -f "$HOME/.claude/settings.json" ]                  && dim "  ok: ~/.claude/settings.json" || { red "  missing: ~/.claude/settings.json"; ok=1; }
 [ -f "$HOME/.claude/lib/workspace/workspace-lib.sh" ] && dim "  ok: ~/.claude/lib/workspace/workspace-lib.sh" || { red "  missing: workspace-lib.sh"; ok=1; }
 [ -x "$HOME/.local/bin/giantmem" ]                    && dim "  ok: ~/.local/bin/giantmem" || { red "  missing: ~/.local/bin/giantmem -- build it with: make -C $TOOLING_DIR bootstrap"; ok=1; }
+if command -v agy &>/dev/null || [ -d "$HOME/.gemini" ]; then
+    [ -L "$HOME/.gemini/config/hooks.json" ]                && dim "  ok: ~/.gemini/config/hooks.json (stowed)" || { red "  missing or not stowed: ~/.gemini/config/hooks.json"; ok=1; }
+    [ -L "$HOME/.gemini/config/skills.json" ]               && dim "  ok: ~/.gemini/config/skills.json (stowed)" || { red "  missing or not stowed: ~/.gemini/config/skills.json"; ok=1; }
+    [ -f "$HOME/.gemini/config/mcp_config.json" ]           && dim "  ok: ~/.gemini/config/mcp_config.json" || { red "  missing: ~/.gemini/config/mcp_config.json"; ok=1; }
+    [ -f "$HOME/.gemini/config/rules/10-core-guidelines.md" ] && dim "  ok: ~/.gemini/config/rules/10-core-guidelines.md" || { red "  missing: ~/.gemini/config/rules/10-core-guidelines.md"; ok=1; }
+fi
 
 echo ""
 if [ "$ok" -eq 0 ]; then

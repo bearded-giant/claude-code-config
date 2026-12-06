@@ -105,6 +105,20 @@ Unlike everything else here, `settings.json` is **not** a stow symlink. Claude C
 
 `.stow-local-ignore` is what keeps `settings.json` out of the stow, along with repo-only files like `install.sh`, `package.json`, `node_modules/` and `kai-local/`, plus editor and cache junk. It replaces stow's built-in ignore list, so the defaults (`.git`, `README*`, `LICENSE*`) are repeated at the top. Add a line there before you drop anything into the repo root that shouldn't land in `~/.claude`.
 
+## Antigravity Projection
+
+This repository also drives Google Antigravity (`~/.gemini/config/` and `~/.gemini/antigravity-cli/`) from the same source files without maintaining a second config tree. Run `python3 scripts/sync-antigravity.py` directly (or let `./install.sh` and Antigravity's `SessionStart` hook run it) to generate the gitignored `antigravity/` stow package and GNU-stow it into `~/.gemini/config/`. Only runtime-mutated files (`mcp_config.json` and `antigravity-cli/settings.json`, matching `~/.claude/settings.json`) are merged in place.
+
+| Source in this repo | Projected target in `~/.gemini/` | How it maps |
+|---|---|---|
+| `CLAUDE.md` + `config/repos.csv` | `config/rules/*.md` | Splits `CLAUDE.md` under Antigravity's 24 KB per-file rule cap, inlines `repos.csv`, and adds a `tidelock` worker scope guard |
+| `skills/*/SKILL.md` + `settings.json` `skillOverrides` | `config/skills.json` | Points directly at `skills/` with zero file copy and mirrors `"off"` exclusions |
+| `commands/*.md` | `config/skills-from-commands/<name>/SKILL.md` | Projects portable slash commands into skills so they register as `/<name>` |
+| `agents/*.md` | `config/agents/<name>.md` | Maps Claude model aliases (`opus` to `pro`, `sonnet` to `inherit`) and skips Gemini-bridge proxies |
+| `hooks/*.py` + `hooks/agy_adapter.py` | `config/hooks.json` | Translates Antigravity camelCase hook payloads and tool names into the existing Python hooks, queues `PostToolUse` nudges into `PreInvocation`, tags tmux panes with `@claude_provider` and `@claude_model`, and no-ops inside `tidelock` worktrees |
+| `settings.json` + `~/.claude.json` | `config/mcp_config.json` + `antigravity-cli/settings.json` | Merges stdio and Streamable HTTP MCP servers and portable CLI preferences while preserving machine-local settings |
+| `kai-local/plugins/kai` + Claude user plugins | `config/plugins/` | Imported via `agy plugin import` when passing `--include-plugins` or running `scripts/sync-kai-local.sh` |
+
 ## Key Commands
 
 ### Search and History

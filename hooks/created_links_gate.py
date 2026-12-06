@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import importlib.util
 import json
 import os
 import re
@@ -41,7 +42,19 @@ def interactive():
     return not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli").startswith("sdk")
 
 
+def _transcript_mod():
+    spec = importlib.util.spec_from_file_location(
+        "_transcript", Path(__file__).with_name("_transcript.py")
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def is_prompt(rec):
+    if rec.get("type") == "USER_INPUT":
+        return True
     if rec.get("type") != "user" or rec.get("isMeta"):
         return False
     content = (rec.get("message") or {}).get("content")
@@ -142,8 +155,10 @@ def read_turn(path):
             seen_before.update(
                 r.get("prUrl") for r in records if r.get("type") == "pr-link"
             )
-            records, start = [], rec.get("timestamp") or ""
+            records, start = [], rec.get("timestamp") or rec.get("created_at") or ""
         records.append(rec)
+    if any(r.get("type") in ("USER_INPUT", "PLANNER_RESPONSE") for r in records):
+        records = _transcript_mod().agy_records_to_claude_like(records)
     return seen_before, records, start
 
 
