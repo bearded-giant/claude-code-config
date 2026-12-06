@@ -47,3 +47,4 @@ Plain repo: run worktree sits under gitignored `.claude/`, so `grep -r` / pytest
 - Stop every wait you started once its run is archived.
 - Wrap: `tidelock status --all`; live runs go in the handoff (name, state, worktree), finished runs landed + archived or kept with a reason.
 - Failure twice on the same run: stop, `tidelock guide recover`, ask.
+- agy signed in again or switched accounts (or a start fails `AgyRpcError` while doctor says signed in): `tidelock daemon stop` with no run active; the daemon's agy keeps the old sign-in until it restarts.
