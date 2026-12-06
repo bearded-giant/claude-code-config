@@ -116,6 +116,7 @@ This repository also drives Google Antigravity (`~/.gemini/config/` and `~/.gemi
 | `commands/*.md` | `config/skills-from-commands/<name>/SKILL.md` | Projects portable slash commands into skills so they register as `/<name>` |
 | `agents/*.md` | `config/agents/<name>.md` | Maps Claude model aliases (`opus` to `pro`, `sonnet` to `inherit`) and skips Gemini-bridge proxies |
 | `hooks/*.py` + `hooks/agy_adapter.py` | `config/hooks.json` | Translates Antigravity camelCase hook payloads and tool names into the existing Python hooks, queues `PostToolUse` nudges into `PreInvocation`, tags tmux panes with `@claude_provider` and `@claude_model`, and no-ops inside `tidelock` worktrees |
+| `hooks/statusline.js` + `settings.json` | `antigravity-cli/settings.json` | Configures `statusLine.command` to share `hooks/statusline.js` (rendering Antigravity quota/subagents and writing `@claude_provider`, `@claude_model`, `@claude_ctx`, `@claude_agents`, `@claude_err`, and `@claude_state` to tmux) while preserving local `statusLine` overrides |
 | `settings.json` + `~/.claude.json` | `config/mcp_config.json` + `antigravity-cli/settings.json` | Merges stdio and Streamable HTTP MCP servers and portable CLI preferences while preserving machine-local settings |
 | `kai-local/plugins/kai` + Claude user plugins | `config/plugins/` | Imported via `agy plugin import` when passing `--include-plugins` or running `scripts/sync-kai-local.sh` |
 
