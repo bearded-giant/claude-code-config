@@ -70,7 +70,7 @@ def last_assistant_text(transcript_path: str) -> str:
                 if not isinstance(entry, dict):
                     continue
                 kind = entry.get("type")
-                if kind in ("user", "USER_INPUT"):
+                if kind in ("user", "USER_INPUT", "GENERIC"):
                     texts = []
                 elif kind == "assistant":
                     content = (entry.get("message") or {}).get("content")
@@ -85,7 +85,8 @@ def last_assistant_text(transcript_path: str) -> str:
                 elif kind == "PLANNER_RESPONSE":
                     content = entry.get("content")
                     if isinstance(content, str) and content:
-                        texts.append(content)
+                        # reset on each standalone planner response (e.g. Stop retry) so only the latest reply is checked
+                        texts = [content]
     except OSError:
         return ""
     return "\n".join(t for t in texts if t)

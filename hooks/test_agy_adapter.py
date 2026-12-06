@@ -276,6 +276,20 @@ def test_stop_translates_block_to_continue_and_respects_continuation_active(tmp_
     )
     assert retry == {}
 
+    retry_exec = mod.handle(
+        "Stop",
+        ["open_edges_gate"],
+        {
+            "conversationId": "conv-stop",
+            "cwd": "/tmp",
+            "transcriptPath": str(transcript),
+            "terminationReason": "NO_TOOL_CALL",
+            "continuationActive": False,
+            "executionNum": 2,
+        },
+    )
+    assert retry_exec == {}
+
     canceled = mod.handle(
         "Stop",
         ["open_edges_gate"],

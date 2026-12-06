@@ -154,7 +154,8 @@ def to_claude_payload(event: str, data: dict) -> dict:
         "transcript_path": data.get("transcriptPath") or "",
         "hook_event_name": claude_event,
         "prompt": data.get("lastUserInput") or "",
-        "stop_hook_active": bool(data.get("continuationActive")),
+        "stop_hook_active": bool(data.get("continuationActive"))
+        or int(data.get("executionNum") or 0) > 1,
         "source": "startup" if event == "SessionStart" else "",
     }
     tc = data.get("toolCall")

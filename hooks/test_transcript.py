@@ -53,10 +53,11 @@ def test_last_assistant_text_antigravity(tmp_path):
             {"type": "USER_INPUT", "content": "second"},
             {"type": "PLANNER_RESPONSE", "content": "working on it"},
             {"type": "GENERIC", "content": "tool output"},
+            {"type": "PLANNER_RESPONSE", "content": "retry answer"},
             {"type": "PLANNER_RESPONSE", "content": "final answer"},
         ],
     )
-    assert mod.last_assistant_text(str(p)) == "working on it\nfinal answer"
+    assert mod.last_assistant_text(str(p)) == "final answer"
 
 
 def test_created_links_gate_reads_antigravity_transcript(tmp_path):
