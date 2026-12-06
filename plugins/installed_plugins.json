@@ -64,11 +64,11 @@
     "discord@claude-plugins-official": [
       {
         "scope": "user",
-        "installPath": "/Users/bryan/.claude/plugins/cache/claude-plugins-official/discord/0.0.4",
-        "version": "0.0.4",
+        "installPath": "/Users/bryan/.claude/plugins/cache/claude-plugins-official/discord/0.0.6",
+        "version": "0.0.6",
         "installedAt": "2026-03-22T21:24:28.120Z",
-        "lastUpdated": "2026-03-24T21:22:00.696Z",
-        "gitCommitSha": "61c0597779bd2d670dcd4fbbf37c66aa19eb2ce6"
+        "lastUpdated": "2026-11-18T19:29:25.327Z",
+        "gitCommitSha": "6d491811023d7af2c96a7fab274935922b29ed01"
       }
     ],
     "caveman@caveman": [
@@ -94,20 +94,20 @@
     "slack@claude-plugins-official": [
       {
         "scope": "user",
-        "installPath": "/Users/bryan/.claude/plugins/cache/claude-plugins-official/slack/1.4.1",
-        "version": "1.4.1",
+        "installPath": "/Users/bryan/.claude/plugins/cache/claude-plugins-official/slack/1.9.0",
+        "version": "1.9.0",
         "installedAt": "2026-05-19T12:44:08.434Z",
-        "lastUpdated": "2026-10-09T22:12:06.593Z",
-        "gitCommitSha": "b073ebc2fc500b52e781f5fd17ebb9ad462363dc"
+        "lastUpdated": "2026-12-03T00:19:23.709Z",
+        "gitCommitSha": "6ea15dfc0ae807d72ee61e780ec99e1376d2b095"
       },
       {
         "scope": "project",
         "projectPath": "/Users/bryan/dev/claude-code-config/skills/eod-status/scripts",
-        "installPath": "/Users/bryan/.claude/plugins/cache/claude-plugins-official/slack/1.4.1",
-        "version": "1.4.1",
+        "installPath": "/Users/bryan/.claude/plugins/cache/claude-plugins-official/slack/1.9.0",
+        "version": "1.9.0",
         "installedAt": "2026-10-21T20:14:52.853Z",
-        "lastUpdated": "2026-10-21T20:14:52.853Z",
-        "gitCommitSha": "b073ebc2fc500b52e781f5fd17ebb9ad462363dc"
+        "lastUpdated": "2026-12-03T20:11:07.604Z",
+        "gitCommitSha": "6ea15dfc0ae807d72ee61e780ec99e1376d2b095"
       }
     ],
     "clangd-lsp@claude-plugins-official": [
@@ -141,11 +141,11 @@
       },
       {
         "scope": "user",
-        "installPath": "/Users/bryan/.claude/plugins/cache/skio/bigquery/1.0.1",
-        "version": "1.0.1",
+        "installPath": "/Users/bryan/.claude/plugins/cache/skio/bigquery/1.1.0",
+        "version": "1.1.0",
         "installedAt": "2026-08-31T00:56:58.911Z",
-        "lastUpdated": "2026-08-31T00:56:58.911Z",
-        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a"
+        "lastUpdated": "2026-11-30T02:31:14.596Z",
+        "gitCommitSha": "04d61f9e2391d5c963b3750e9d48eb78046d4d74"
       }
     ],
     "fargate-jobs@skio": [
@@ -179,11 +179,11 @@
       },
       {
         "scope": "user",
-        "installPath": "/Users/bryan/.claude/plugins/cache/skio/linear-triage/1.0.11",
-        "version": "1.0.11",
+        "installPath": "/Users/bryan/.claude/plugins/cache/skio/linear-triage/1.0.12",
+        "version": "1.0.12",
         "installedAt": "2026-08-31T00:57:42.322Z",
-        "lastUpdated": "2026-08-31T00:57:42.322Z",
-        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a"
+        "lastUpdated": "2026-11-30T02:31:14.594Z",
+        "gitCommitSha": "04d61f9e2391d5c963b3750e9d48eb78046d4d74"
       }
     ],
     "opensearch-logs@skio": [
@@ -330,6 +330,16 @@
         "version": "2.0.0",
         "installedAt": "2026-11-03T22:35:42.690Z",
         "lastUpdated": "2026-11-03T22:35:42.690Z"
+      }
+    ],
+    "neon-postgres@neon": [
+      {
+        "scope": "user",
+        "installPath": "/Users/bryan/.claude/plugins/cache/neon/neon-postgres/3.1.1",
+        "version": "3.1.1",
+        "installedAt": "2026-12-01T14:38:28.943Z",
+        "lastUpdated": "2026-12-03T00:19:23.186Z",
+        "gitCommitSha": "0ee61459945ce5c1009850d5711e0e97550bed22"
       }
     ]
   }
