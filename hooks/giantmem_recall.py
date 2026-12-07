@@ -396,9 +396,20 @@ def tokens(text):
     return -(-len(text) // 4)
 
 
+def _short_path(path):
+    if not path or "/" not in path:
+        return ""
+    home = os.path.expanduser("~")
+    if path == home or path.startswith(home + "/"):
+        return "~" + path[len(home) :]
+    return path
+
+
 def line_for(hit):
+    sp = _short_path(hit.get("path") or "")
+    meta = f"{hit['tag']}, {sp}" if sp else hit["tag"]
     suffix = f": {hit['snippet']}" if hit["snippet"] else ""
-    return f"- [{hit['loc']}] {hit['name']} ({hit['tag']}){suffix}"
+    return f"- [{hit['loc']}] {hit['name']} ({meta}){suffix}"
 
 
 def pick(semantic, fts):

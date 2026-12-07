@@ -188,6 +188,23 @@ def main():
     # short lists pass through untouched
     assert gr.rare_terms(["a", "b"], conn=c) == ["a", "b"]
 
+    # path inclusion keeps split()[2] == name and shortens $HOME to ~
+    mem_hit = {
+        "key": "k",
+        "path": os.path.join(
+            os.path.expanduser("~"), ".claude/projects/-x/memory/foo.md"
+        ),
+        "cur": True,
+        "sib": ("x", "foo.md"),
+        "loc": "x/memory",
+        "name": "foo.md",
+        "snippet": "port 6380",
+        "tag": "fts",
+    }
+    rendered = gr.line_for(mem_hit)
+    assert rendered.split()[2] == "foo.md", rendered
+    assert "~/.claude/projects/-x/memory/foo.md" in rendered, rendered
+
     print("giantmem_recall checks ok")
 
 
