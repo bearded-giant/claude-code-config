@@ -12,7 +12,9 @@ import time
 LISTS_DIR = os.path.expanduser("~/.local/share/nvim/doit/lists")
 SESSION_FILE = os.path.expanduser("~/.local/share/nvim/doit/session.json")
 # doitd's runtime state; its sync/state.json carries the badge every surface shows
-STATE_DIR = os.environ.get("DOIT_STATE_DIR") or os.path.expanduser("~/.local/state/doit")
+STATE_DIR = os.environ.get("DOIT_STATE_DIR") or os.path.expanduser(
+    "~/.local/state/doit"
+)
 # outside the repo so a worktree can be removed without stranding its handoff
 AREAS = os.path.join(
     os.path.expanduser(os.environ.get("OBSIDIAN_VAULT", "~/Recharge-Notes")),
@@ -143,7 +145,9 @@ def stamp_pane(name: str, session_id=None) -> None:
 
 def sync_badge() -> str:
     try:
-        with open(os.path.join(STATE_DIR, "sync", "state.json"), encoding="utf-8") as fh:
+        with open(
+            os.path.join(STATE_DIR, "sync", "state.json"), encoding="utf-8"
+        ) as fh:
             s = json.load(fh)
     except (OSError, ValueError):
         return ""
@@ -496,7 +500,18 @@ def main() -> None:
     path = os.path.join(LISTS_DIR, f"{name}.json")
     exists = os.path.isfile(path)
 
-    resume = f"claude --resume {session_id}" if session_id else "claude --continue"
+    tpath = (hook.get("transcript_path") or "") if hook else ""
+    cli_bin = (
+        "agy"
+        if (
+            (hook and hook.get("provider") == "agy")
+            or "/antigravity-cli/brain/" in tpath.replace("\\", "/")
+        )
+        else "claude"
+    )
+    resume = (
+        f"{cli_bin} --resume {session_id}" if session_id else f"{cli_bin} --continue"
+    )
     window = tmux_window() or "none"
     if interactive():
         stamp_pane(name, session_id)

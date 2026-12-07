@@ -106,6 +106,12 @@ Where global rules or skills name Claude Code tools or slash commands, use the A
 | `Task` / `Agent` subagents | `invoke_subagent` |
 | `/loop <interval> <cmd>` | `schedule` tool / `/schedule` |
 | Saved JS workflows (`/swarm`, `/swarm-exec`) | Native `/swarm` and `run_workflow` (Python) |
+
+## Subagent & Context Hygiene
+
+- Check `=== CLAUDE AUTO-MEMORY ===` (`MEMORY.md`) injected at `SessionStart` and `read_file` relevant topic files in that memory directory before probing live infra, Splunk indexes, ports, beta flags, or DB connection paths by trial and error.
+- Delegate parallel cross-repo searches or wide traces that would flood main context to `invoke_subagent`: `research` (`Model: "flash"` for mechanical search, `"inherit"` for deep synthesis) for read-only discovery, `debugger` for wide multi-file traces, `incident-investigator` for Watchtower/Splunk/Sentry triage. Never spawn a subagent for a single-file edit, a one-shot command, or a direct read of a named file.
+- Keep main context lean: search first, then `read_file` targeted `StartLine`/`EndLine` ranges on files over ~500 lines instead of whole-file reads; for index-only `CLAUDE.md` TOCs, read only the section line range your task needs.
 """
 
 MODEL_MAP = {
@@ -352,8 +358,8 @@ def build_hooks_config(repo_dir: Path) -> dict:
                     "type": "command",
                     "command": (
                         f"python3 {adapter} --event SessionStart --tmux ready "
-                        "workspace_session_hook ensure_personal_claude session_prime "
-                        "doit_session_prime daily_note memory_ingest"
+                        "workspace_session_hook ensure_personal_claude claude_context "
+                        "session_prime doit_session_prime daily_note memory_ingest"
                     ),
                     "timeout": 20,
                 },
@@ -394,7 +400,7 @@ def build_hooks_config(repo_dir: Path) -> dict:
                     "hooks": [
                         {
                             "type": "command",
-                            "command": f"python3 {adapter} --event PreToolUse guard_env_files",
+                            "command": f"python3 {adapter} --event PreToolUse guard_env_files claude_context",
                             "timeout": 15,
                         }
                     ],

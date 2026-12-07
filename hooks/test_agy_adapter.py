@@ -335,3 +335,59 @@ def test_to_claude_payload_fills_agy_provider_and_transcript_path():
     assert payload["transcript_path"].endswith(
         "/.gemini/antigravity-cli/brain/conv-123/.system_generated/logs/transcript.jsonl"
     )
+
+
+def test_pretooluse_queues_claude_context_only_when_allowed(tmp_path, monkeypatch):
+    mod = load_adapter()
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr(mod, "NUDGE_QUEUE_DIR", tmp_path / "q")
+    monkeypatch.setattr(mod, "PROMPT_STATE_DIR", tmp_path / "p")
+
+    repo = tmp_path / "repo"
+    (repo / "apps" / "sub").mkdir(parents=True)
+    (repo / "apps" / "sub" / "CLAUDE.md").write_text("# Sub rules\n", encoding="utf-8")
+
+    # .env triggers guard_env_files -> ask, so claude_context must not run or mark seen
+    ask_out = mod.handle(
+        "PreToolUse",
+        ["guard_env_files", "claude_context"],
+        {
+            "conversationId": "conv-ctx",
+            "cwd": str(repo),
+            "toolCall": {
+                "id": "t1",
+                "name": "read_file",
+                "args": {"Path": str(repo / "apps" / "sub" / ".env")},
+            },
+        },
+    )
+    assert ask_out["decision"] == "ask"
+    assert mod.drain_nudges("conv-ctx") == []
+
+    # regular file in same subdir is allowed and queues nested CLAUDE.md for PreInvocation
+    ok_out = mod.handle(
+        "PreToolUse",
+        ["guard_env_files", "claude_context"],
+        {
+            "conversationId": "conv-ctx",
+            "cwd": str(repo),
+            "toolCall": {
+                "id": "t2",
+                "name": "read_file",
+                "args": {"Path": str(repo / "apps" / "sub" / "index.ts")},
+            },
+        },
+    )
+    assert ok_out == {"decision": "allow"}
+    pre_out = mod.handle(
+        "PreInvocation",
+        [],
+        {
+            "conversationId": "conv-ctx",
+            "cwd": str(repo),
+            "lastUserInput": "check sub",
+        },
+    )
+    steps = pre_out.get("injectSteps") or []
+    assert len(steps) == 1
+    assert "# Sub rules" in steps[0]["systemMessage"]["systemMessage"]

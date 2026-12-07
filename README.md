@@ -111,11 +111,11 @@ This repository also drives Google Antigravity (`~/.gemini/config/` and `~/.gemi
 
 | Source in this repo | Projected target in `~/.gemini/` | How it maps |
 |---|---|---|
-| `CLAUDE.md` + `config/repos.csv` | `config/rules/*.md` | Splits `CLAUDE.md` under Antigravity's 24 KB per-file rule cap, inlines `repos.csv`, and adds a `tidelock` worker scope guard |
+| `CLAUDE.md` + `config/repos.csv` | `config/rules/*.md` | Splits `CLAUDE.md` under Antigravity's 24 KB per-file rule cap, inlines `repos.csv`, adds a `tidelock` worker scope guard, and adds Antigravity tool-equivalence plus subagent/context-hygiene rules |
 | `skills/*/SKILL.md` + `settings.json` `skillOverrides` | `config/skills.json` | Points directly at `skills/` with zero file copy and mirrors `"off"` exclusions |
 | `commands/*.md` | `config/skills-from-commands/<name>/SKILL.md` | Projects portable slash commands into skills so they register as `/<name>` |
 | `agents/*.md` | `config/agents/<name>.md` | Maps Claude model aliases (`opus` to `pro`, `sonnet` to `inherit`) and skips Gemini-bridge proxies |
-| `hooks/*.py` + `hooks/agy_adapter.py` | `config/hooks.json` | Translates Antigravity camelCase hook payloads and tool names into the existing Python hooks, queues `PostToolUse` nudges into `PreInvocation`, tags tmux panes with `@claude_provider` and `@claude_model`, and no-ops inside `tidelock` worktrees |
+| `hooks/*.py` + `hooks/agy_adapter.py` + `hooks/claude_context.py` | `config/hooks.json` | Translates Antigravity camelCase hook payloads and tool names into the existing Python hooks, injects Claude project auto-memory (`MEMORY.md`, including bare worktree `--git-common-dir` slugs), repo/parent/personal `CLAUDE.md`, and `.claude/rules/` (eagerly at `SessionStart` and lazily on `read_file`/`write_file`/`edit_file`), queues nudges into `PreInvocation`, tags tmux panes with `@claude_provider` and `@claude_model`, and no-ops inside `tidelock` worktrees |
 | `hooks/statusline.js` + `settings.json` | `antigravity-cli/settings.json` | Configures `statusLine.command` to share `hooks/statusline.js` (rendering Antigravity quota/subagents and writing `@claude_provider`, `@claude_model`, `@claude_ctx`, `@claude_agents`, `@claude_err`, and `@claude_state` to tmux) while preserving local `statusLine` overrides |
 | `settings.json` + `~/.claude.json` | `config/mcp_config.json` + `antigravity-cli/settings.json` | Merges stdio and Streamable HTTP MCP servers and portable CLI preferences while preserving machine-local settings |
 | `kai-local/plugins/kai` + Claude user plugins | `config/plugins/` | Imported via `agy plugin import` when passing `--include-plugins` or running `scripts/sync-kai-local.sh` |

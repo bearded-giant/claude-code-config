@@ -70,6 +70,8 @@ def session_cases(tmp):
     out = run_main(json.dumps({"session_id": "abc"}))
     assert "  session: abc  tmux: none" in out, out
     assert f"  resume line for owed items: cd {root} && claude --resume abc" in out
+    agy_out = run_main(json.dumps({"session_id": "abc", "provider": "agy"}))
+    assert f"  resume line for owed items: cd {root} && agy --resume abc" in agy_out
     assert "exists: no" in out and "add_todo owe=true" in out
     # session lines sit right after the list line
     lines = out.splitlines()

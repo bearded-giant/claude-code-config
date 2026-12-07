@@ -375,8 +375,13 @@ def handle(
         update_tmux(tmux_state, model_label)
         best_decision = ""
         reasons: list[str] = []
+        nudges: list[str] = []
         for h in filter_cmd_hooks(hook_names, claude_payload):
-            _, ctrl = _extract_text_and_control(run_hook(h, claude_raw, cwd))
+            if h == "claude_context" and best_decision not in ("", "allow"):
+                continue
+            text, ctrl = _extract_text_and_control(run_hook(h, claude_raw, cwd))
+            if text:
+                nudges.append(text)
             if not ctrl:
                 continue
             dec = ctrl.get("decision") or ""
@@ -389,6 +394,9 @@ def handle(
             reason = (ctrl.get("reason") or "").strip()
             if reason:
                 reasons.append(reason)
+        if not best_decision or best_decision == "allow":
+            for n in nudges:
+                enqueue_nudge(conv_id, n)
         if not best_decision:
             return {"decision": "allow"}
         out: dict = {"decision": best_decision}
