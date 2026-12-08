@@ -1,0 +1,24 @@
+# slayer reporting app (RechargePayments/ai-reports, root `.`); GitHub Actions deploys on release tags, so no gitlab key:
+# the deploy token is minted with `vbs.py token ai-report-slayer --vault secret/ai-tools/prod/ai-reports:vercel_token`
+# and copied into the GitHub `production` environment secrets from vault. The vault path carries the repo name.
+# Sentry keys come from the Sentry marketplace integration on the project, not from vault.
+project = "ai-report-slayer"
+framework = "nextjs"
+node = "24.x"
+domains = ["slayer.recharge-ai.app"]
+
+[vault]
+path = "secret/ai-tools/prod/ai-reports"
+generate = ["cron_secret"]
+bypass = "vercel_bypass"
+
+# one environment: production only
+[[stores]]
+kind = "neon"
+name = "neon-ai-report-slayer"
+environments = ["production"]
+
+[[stores]]
+kind = "edge-config"
+name = "ai-report-slayer-flags"
+environments = ["production"]
