@@ -143,6 +143,11 @@ h1 {
 .doc ul, .doc ol { padding-left: 1.4em; }
 .doc li + li { margin-top: 8px; }
 .doc li::marker { color: var(--blue); font-weight: 600; }
+.doc ul.task-list { list-style: none; padding-left: 0; }
+.doc ul.task-list li { margin-top: 0; border-bottom: 1px solid var(--rule); }
+.doc ul.task-list label { display: block; position: relative; padding: 10px 4px 10px 32px; cursor: pointer; }
+.doc ul.task-list input { position: absolute; left: 4px; top: 14px; width: 16px; height: 16px; margin: 0; accent-color: var(--blue); }
+.doc ul.task-list li:has(input:checked) label { color: var(--faint); text-decoration: line-through; }
 .doc strong { color: var(--ink); font-weight: 600; }
 .doc a { color: var(--blue); text-decoration-color: var(--link-line); text-underline-offset: 3px; }
 .doc a strong { color: inherit; }
