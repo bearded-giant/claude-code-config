@@ -82,6 +82,7 @@ All hooks are Python (stdlib only) except statusline (Node.js), `claude_tmux_sta
 | SessionStart | `workspace_session_hook.py` | Bootstraps `.giantmem/`, injects workspace context |
 | SessionStart | `clear_capsule.py` | After `/clear`, writes a handoff of the cleared session in the background (sonnet over a transcript extract, using `config/compact-instructions.md`) and shows its path; the new session gets the path, the last asks, and the `claude --resume <id>` line |
 | SessionStart | `memory_ingest.py` | Detached `giantmem db ingest --source memory-md`: harness memory into archives.db (durable, backed up, survives a live.db rebuild) |
+| SessionStart | `worktree_gc.py` | Detached `wt_gc` (giant-tooling `worktree-core.sh`) at most every 30 minutes: removes Claude-made worktrees whose MR/PR merged at the local tip or whose feature closed, never one that is dirty or that a process sits in; removals and failures append to `~/.claude/state/worktree_gc.log` |
 | UserPromptSubmit | `giantmem_recall.py` | Injects top giantmem FTS5 hits for the prompt (cross-project recall) |
 | PreCompact | `config/compact-instructions.md` (printed with `cat`) | Its stdout becomes the compaction's custom instructions, so any compact (auto or `/compact`) keeps files, findings, commits, decisions, and open state (see `docs/autocompact.md`) |
 | SessionEnd | `session_end_ingest.py` | Ingests the session transcript into giantmem |

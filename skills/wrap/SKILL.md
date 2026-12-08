@@ -6,7 +6,7 @@ description: >-
 
 The user is about to lose this session's context or close a feature. Anything not written down is gone. Run the checklist, fix what is safe to fix, and report the rest.
 
-Without asking: commit, push, and ship tested work (`ship-it` chain opens or updates the MR/PR; CLAUDE.md git_rules), run branch cleanup (CLAUDE.md `## Branches and Worktrees`), and delete what this session created. Never remove a worktree or offer to, including the one this session runs in. Merge, killing a process, and any other deletion go into ONE batched AskUserQuestion at the end of the checklist, and only when one of them is live.
+Without asking: commit, push, and ship tested work (`ship-it` chain opens or updates the MR/PR; CLAUDE.md git_rules), run branch cleanup (CLAUDE.md `## Branches and Worktrees`), and delete what this session created. Never remove a worktree by hand or offer to, including the one this session runs in; Claude-made ones go through `wt_gc` in branch cleanup. Merge, killing a process, and any other deletion go into ONE batched AskUserQuestion at the end of the checklist, and only when one of them is live.
 
 ## Mode
 
@@ -25,7 +25,7 @@ Gather first, in parallel, using the same sources as `/feature-next` Gather step
    - `git status --short`, `git log @{u}.. --oneline`, branch, HEAD sha
    - open MRs: state, pipeline, unresolved threads. Include MRs this session opened on other repos: `giantmem mr list --project <repo>` (the `/feature-next` gather already runs it)
    - Uncommitted or unpushed work: tested → commit and push it. Untested, or another live session's → a gap, left as is.
-   - Branch cleanup per CLAUDE.md `## Branches and Worktrees`: delete branches of MRs/PRs merged or closed as unneeded, then the merged-branch sweep. List what went under `Fixed`.
+   - Branch cleanup per CLAUDE.md `## Branches and Worktrees`: run `wt_gc` (Claude-made worktrees whose MR/PR merged or feature closed), then delete branches of MRs/PRs merged or closed as unneeded, then the merged-branch sweep. List what went under `Fixed`.
    - Links: every MR/PR this session opened (`giantmem mr list --project <repo>`) and every dashboard, artifact, or ticket it created, with URL.
 2. **doit** (always pass `list=`):
    - Run the `doit-prune` skill's classify + `landed` steps on the session list (pushed in an MR counts as landed). Its deletes and rewrites ride the batched ask, not a second ask.

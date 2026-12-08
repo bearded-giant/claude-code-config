@@ -62,7 +62,7 @@ gh api graphql -f query='{ repository(owner:"<o>", name:"<r>") { pullRequest(num
    glab mr list --source-branch="$BRANCH" -F json   # opened is the default state
    # GitHub: the "open MR for branch" row of ## Hosts
    ```
-   - Zero results → `glab mr list --source-branch="$BRANCH" --merged -F json` (GitHub: the merged row). Merged MR found → run the `doit-prune` skill with `--mr <iid> --auto`, run the post-merge steps the repo's CLAUDE.md sets (tag, release run, smoke), if any, stop the loop (step 9 **Stop loop**), exit: `<repo>!<iid> merged, doit <n> closed` plus the MR `web_url` on its own line. None → exit clean: `no open MR for branch <BRANCH>`
+   - Zero results → `glab mr list --source-branch="$BRANCH" --merged -F json` (GitHub: the merged row). Merged MR found → run the `doit-prune` skill with `--mr <iid> --auto`, run the post-merge steps the repo's CLAUDE.md sets (tag, release run, smoke), if any, run `wt_gc` (CLAUDE.md `## Branches and Worktrees`) so a Claude-made worktree on the branch goes unless a process sits in it, stop the loop (step 9 **Stop loop**), exit: `<repo>!<iid> merged, doit <n> closed` plus the MR `web_url` on its own line. None → exit clean: `no open MR for branch <BRANCH>`
    - Multiple results → exit clean: `ambiguous: <n> MRs from this branch — manual triage needed`
    - One result → proceed. Capture `iid` (GitHub `number`), `project_id` (GitHub `<o/r>`), `web_url` (GitHub `url`). GitHub twin: resolve both; the PR drives steps 2-7 and 9 (state file, attention text, `doit-prune --mr <pr url>`), the MR only feeds step 8 and the pipeline input of step 9.
 
