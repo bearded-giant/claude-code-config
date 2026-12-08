@@ -57,7 +57,8 @@ def glab(path, *args, check=True) -> Any:
 
 def vault_read(path) -> dict | None:
     p = run("vault", "kv", "get", "-format=json", path, check=False)
-    if p.returncode == 2:
+    # exit 2 is every server-side error; read as "missing", a blip would make the next write a put that drops the path's other keys
+    if p.returncode == 2 and "No value found" in p.stderr:
         return None
     if p.returncode:
         sys.exit(f"vault kv get {path} exited {p.returncode}: {p.stderr.strip()[:300]}")
