@@ -134,6 +134,7 @@ This repository also drives Google Antigravity (`~/.gemini/config/` and `~/.gemi
 | Command | Purpose |
 |---------|---------|
 | `/swarm <task>` | Aspect-parallel analysis via `workflows/swarm-analyze.js`, per-agent artifacts on disk (`--no-artifacts` to skip) |
+| Workflow `lens-review` | Pre-ship branch review via `workflows/lens-review.js`: one finder per lens over `git diff <base>...HEAD`, each finding attacked by skeptics, survivors returned. Args: `worktree` (required), `base`, `spec`, `plan`, `context`, `knownGaps`, `lenses` or `extraLenses`, `skeptics`, `commands`, `scratch` |
 
 ### Execution (read-write)
 
