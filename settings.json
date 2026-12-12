@@ -397,6 +397,7 @@
   "spinnerTipsEnabled": false,
   "alwaysThinkingEnabled": true,
   "channelsEnabled": true,
+  "remoteControlAtStartup": true,
   "skipDangerousModePermissionPrompt": true,
   "verbose": true,
   "preferredNotifChannel": "terminal_bell",
