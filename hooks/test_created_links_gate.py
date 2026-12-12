@@ -79,7 +79,11 @@ def write(name, recs, subagents=None):
     return str(path)
 
 
-def run(path, sid="s1", active=False):
+def run(path, sid="s1", active=False, isolate=True):
+    if isolate:
+        for other in mod.STATE_DIR.glob("*.json"):
+            if other.stem != sid:
+                other.unlink()
     buf = io.StringIO()
     saved = sys.stdin
     sys.stdin = io.StringIO(
@@ -254,6 +258,81 @@ path = write(
     ],
 )
 assert mod.scan(path)[0] == [("remi!45", MR)], mod.scan(path)
+
+# the branch's older PR shows up as pr-link earlier in the same turn: only the new one counts
+OLD_PR = "https://github.com/someone/tools/pull/6"
+path = write(
+    "hidden-same-turn",
+    [
+        prompt("continue from the handoff"),
+        pr_link(OLD_PR),
+        use("u1", "Bash", {"command": "gh pr create --fill 2>&1 | tail -2"}),
+        result("u1", "  - See `gh event listen --help` for other event types."),
+        pr_link(OLD_PR),
+        pr_link(PR),
+        say("ok"),
+    ],
+)
+assert mod.scan(path)[0] == [("tools#7", PR)], mod.scan(path)
+
+# the harness can write the new PR's pr-link before the create's result lands; a later stray link is not taken
+STRAY = "https://github.com/someone/other/pull/3"
+path = write(
+    "hidden-mid-call",
+    [
+        prompt("ship it"),
+        pr_link(OLD_PR),
+        use("u1", "Bash", {"command": "gh pr create --fill 2>&1 | tail -2"}),
+        pr_link(PR),
+        result("u1", "  - See `gh event listen --help` for other event types."),
+        pr_link(STRAY),
+        say("ok"),
+    ],
+)
+assert mod.scan(path)[0] == [("tools#7", PR)], mod.scan(path)
+
+# gh reports a PR that already exists: not created, no fallback either
+path = write(
+    "exists",
+    [
+        prompt("ship it"),
+        use("u1", "Bash", {"command": "gh pr create --fill 2>&1 | tail -2"}),
+        result(
+            "u1",
+            f'a pull request for branch "feat" into branch "main" already exists:\n{OLD_PR}\n',
+        ),
+        pr_link(OLD_PR),
+        say("ok"),
+    ],
+)
+assert mod.scan(path)[0] == [], mod.scan(path)
+
+# a link another session already opened is neither reopened nor demanded
+path = write(
+    "first-session",
+    [
+        prompt("ship it"),
+        use("u1", "Bash", {"command": "gh pr create --fill"}),
+        result("u1", OLD_PR + "\n"),
+        say("ok"),
+    ],
+)
+run(path, sid="first-session")
+assert OPENED[-1] == OLD_PR, OPENED
+before = len(OPENED)
+path = write(
+    "next-session",
+    [
+        prompt("continue"),
+        use("u1", "Bash", {"command": "gh pr create --fill; gh pr list"}),
+        result("u1", f"{PR}\n{OLD_PR}\n"),
+        use("u2", "Skill", {"skill": "loop", "args": "5m /babysit /repo/wt"}),
+        result("u2", "scheduled"),
+        say(f"ok\n\ntools#7 {PR}"),
+    ],
+)
+assert run(path, sid="next-session", isolate=False) is None
+assert OPENED[before:] == [PR], OPENED
 
 # a teammate message or task notification does not start a new turn
 path = write(

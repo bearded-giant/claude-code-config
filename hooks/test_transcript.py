@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 from pathlib import Path
+from typing import Any
 
 HOOKS = Path(__file__).resolve().parent
 
 
-def load(name: str):
+def load(name: str) -> Any:
     spec = importlib.util.spec_from_file_location(name, HOOKS / f"{name}.py")
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
@@ -96,6 +98,70 @@ def test_created_links_gate_reads_antigravity_transcript(tmp_path):
     assert created == [("my-repo!42", mr)]
     assert gate.in_tail(mr, final)
     assert not babysat
+
+
+def test_created_links_gate_skips_existing_pr_in_antigravity(tmp_path):
+    gate = load("created_links_gate")
+    old = "https://github.com/RechargePayments/demo/pull/8"
+    p = write_jsonl(
+        tmp_path / "agy.jsonl",
+        [
+            {"type": "USER_INPUT", "content": "ship it"},
+            {
+                "type": "PLANNER_RESPONSE",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "name": "run_command",
+                        "args": {"CommandLine": json.dumps("gh pr create --fill")},
+                    }
+                ],
+            },
+            {
+                "type": "GENERIC",
+                "status": "DONE",
+                "content": f'a pull request for branch "feat" into branch "main" already exists:\n{old}\n',
+            },
+            {"type": "PLANNER_RESPONSE", "content": "it was already open"},
+        ],
+    )
+    assert gate.scan(str(p))[0] == []
+
+
+def test_created_links_gate_never_reopens_across_antigravity_conversations(
+    tmp_path, monkeypatch
+):
+    gate = load("created_links_gate")
+    old = "https://github.com/RechargePayments/demo/pull/8"
+    new = "https://github.com/RechargePayments/demo/pull/9"
+    gate.STATE_DIR = tmp_path / "state"
+    gate.save_state(gate.state_path("conv-a"), {"opened": {old}, "delivered": {old}})
+    opened = []
+    monkeypatch.setattr(gate, "open_url", opened.append)
+    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+    monkeypatch.delenv("CREATED_LINKS_GATE", raising=False)
+    p = write_jsonl(
+        tmp_path / "agy.jsonl",
+        [
+            {"type": "USER_INPUT", "content": "next piece"},
+            {
+                "type": "PLANNER_RESPONSE",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "name": "run_command",
+                        "args": {"CommandLine": json.dumps("gh pr create; gh pr list")},
+                    }
+                ],
+            },
+            {"type": "GENERIC", "status": "DONE", "content": f"{new}\n{old}\n"},
+            {"type": "PLANNER_RESPONSE", "content": "opened"},
+        ],
+    )
+    payload = {"transcript_path": str(p), "session_id": "conv-b"}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    gate.main()
+    assert opened == [new]
 
 
 def test_created_links_gate_detects_schedule_babysit_in_antigravity(tmp_path):

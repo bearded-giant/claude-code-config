@@ -14,11 +14,12 @@ TAIL_LINES = 12
 
 MR_CREATE_CMD = re.compile(r"\bglab\s+mr\s+create\b|\bgh\s+pr\s+create\b")
 # glab starts the line with it; mid-line it is a file or log quoting glab
-MR_CREATE_OUT = re.compile(r"^Creating (?:merge|pull) request for", re.M)
+MR_CREATE_OUT = re.compile(r"^Creating (?:merge|pull) request for", re.MULTILINE)
 MR_URL = re.compile(
     r"https://[^\s\"'<>)\]]+?/-/merge_requests/\d+"
     r"|https://github\.com/[^/\s\"'<>]+/[^/\s\"'<>]+/pull/\d+"
 )
+EXISTING_MR = re.compile(r"already exists:\s*(" + MR_URL.pattern + ")")
 CHRONOCTL = re.compile(r"\bchronoctl\b[^\n|;&]*")
 CHRONO_DASH = re.compile(r"https://[a-z0-9-]+\.chronosphere\.io/dashboards/[\w-]+")
 DASHBOARD_TOOL = re.compile(
@@ -126,7 +127,8 @@ def classify(name, inp, text):
         cmd = inp.get("command", "") if isinstance(inp, dict) else ""
         if MR_CREATE_CMD.search(cmd) or MR_CREATE_OUT.search(text):
             urls = list(dict.fromkeys(MR_URL.findall(text)))
-            return [(mr_label(u), u) for u in urls], not urls
+            existing = set(EXISTING_MR.findall(text))
+            return [(mr_label(u), u) for u in urls if u not in existing], not urls
         return [], False
     m = DASHBOARD_TOOL.search(name)
     if m:
@@ -163,19 +165,25 @@ def read_turn(path):
 
 
 def scan_records(records, seen_before):
-    uses, created, final = {}, [], []
-    needs_link = armed = babysat = False
-    for rec in records:
+    uses, created, final, links, hidden = {}, [], [], {}, []
+    armed = babysat = False
+    for idx, rec in enumerate(records):
         kind = rec.get("type")
         content = (rec.get("message") or {}).get("content")
-        if kind == "assistant":
+        if kind == "pr-link" and rec.get("prUrl") not in seen_before | {None}:
+            links.setdefault(rec["prUrl"], idx)
+        elif kind == "assistant":
             if isinstance(content, str):
                 content = [{"type": "text", "text": content}]
             for b in content if isinstance(content, list) else []:
                 if not isinstance(b, dict):
                     continue
                 if b.get("type") == "tool_use":
-                    uses[b.get("id")] = (b.get("name") or "", b.get("input") or {})
+                    uses[b.get("id")] = (
+                        b.get("name") or "",
+                        b.get("input") or {},
+                        idx,
+                    )
                     if b.get("name") in BABYSIT_TOOLS and "babysit" in json.dumps(
                         b.get("input")
                     ):
@@ -195,7 +203,7 @@ def scan_records(records, seen_before):
                     or b.get("is_error")
                 ):
                     continue
-                name, inp = uses.get(b.get("tool_use_id"), ("", {}))
+                name, inp, called = uses.get(b.get("tool_use_id"), ("", {}, idx))
                 text = result_text(b.get("content"))
                 # chronoctl prints no URL, so the dashboard link shows up later in the agent's own text
                 if name == "Bash" and isinstance(inp, dict):
@@ -204,16 +212,14 @@ def scan_records(records, seen_before):
                     created.extend(chrono_links(text))
                 found, wants_link = classify(name, inp, text)
                 created.extend(found)
-                needs_link = needs_link or wants_link
-    # pr-link alone fires on MRs merely viewed, so it only fills in a create whose output hid the URL
-    if needs_link:
-        created.extend(
-            (mr_label(r["prUrl"]), r["prUrl"])
-            for r in records
-            if r.get("type") == "pr-link"
-            and r.get("prUrl")
-            and r["prUrl"] not in seen_before
-        )
+                if wants_link:
+                    hidden.append(called)
+    # pr-link repeats the branch's PR, older ones included, and can land before the create's result
+    for called in sorted(hidden):
+        url = next((u for u, at in links.items() if at > called), None)
+        if url:
+            created.append((mr_label(url), url))
+            del links[url]
     return created, "\n".join(t for t in final if t), babysat
 
 
@@ -269,6 +275,14 @@ def load_state(path):
     return {k: set(data.get(k) or []) for k in ("opened", "delivered")}
 
 
+def opened_elsewhere(spath):
+    out = set()
+    for other in STATE_DIR.glob("*.json"):
+        if other != spath:
+            out |= load_state(other)["opened"]
+    return out
+
+
 def save_state(path, state):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     path.write_text(
@@ -314,6 +328,11 @@ def main():
     if not created:
         return
     spath = state_path(data.get("session_id") or "global")
+    # a session continuing a branch from a handoff sees the earlier session's PRs again
+    elsewhere = opened_elsewhere(spath)
+    created = [(label, url) for label, url in created if url not in elsewhere]
+    if not created:
+        return
     state = load_state(spath)
     for _, url in created:
         if url not in state["opened"]:
