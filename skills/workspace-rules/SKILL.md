@@ -38,6 +38,7 @@ Ask before writing an entry: a question for the user is an AskUserQuestion call 
 | `features/{name}/tasks.md` | Checkbox list | Hierarchical | Auto-status from checkbox % |
 | `features/{name}/specs/{domain}/spec.md` | Delta-spec | Structured | ADDED / MODIFIED / REMOVED Requirements |
 | `features/{name}/facts.md` | Quick lookup | Terse, key-value | Beta flags, config keys, test cmds |
+| `features/{name}/decisions.md` | Decision log | Table rows, append-only | `# \| decision \| options \| choice \| by \| why`; rules in `feature-management` `## Decision log` |
 | `features/{name}/plan.md` | Implementation plan | Concise, actionable | Steps, file paths, function names |
 | `specs/_index.md` | Source-spec registry | Terse, table rows | Domains, last merged, requirement counts |
 | `specs/_history.md` | Spec merge log | Append-only | Chronological per `/complete-feature` merge |

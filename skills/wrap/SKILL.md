@@ -17,6 +17,12 @@ Without asking: commit, push, and ship tested work (`ship-it` chain opens or upd
 
 Scope is the active `in_progress` feature (the one whose `branch` matches HEAD). With no feature, scope is the repo's `.giantmem/`.
 
+## End of an auto run
+
+An `/auto` run invokes wrap itself after `auto_mode.py --off` (`commands/auto.md` step 6), so the user is likely away and this output is the signal the run is done. Same checklist, plus:
+- Step 2 asks every decision the run parked (its `gate` / `decision` items, Open Questions it wrote). An answer that unblocks work → recorded per step 2 (the hook logs the ask), and the unblocked item into the handoff's `Start here` (resume with `/auto <handoff path>`); no more work this turn.
+- Output: the header reads `mode: auto run`. Gaps lead with BLOCKED items and the gate each waits on. A `Decisions` block follows `Fixed`: the `decisions.md` path, then one line per row the run made without asking (`#N <decision>: <choice>`).
+
 ## Checklist
 
 Gather first, in parallel, using the same sources as `/feature-next` Gather steps 1 to 3: artifacts, the doit list, and MRs. Then walk:
@@ -33,7 +39,7 @@ Gather first, in parallel, using the same sources as `/feature-next` Gather step
    - Every `claude:` item must be burnable cold: `ref:` line, paths, commands, and identifiers in its text or description. Fill thin ones in.
    - Any mode: the repo list persists. Never offer `clear_done` or `delete_list` for it, even at 0 pending. Leftover per-feature lists are `/doit-prune`'s (`merge_list`), not wrap's.
 3. **Docs:**
-   - Feature: `tasks.md` checkboxes match reality, and `{name}-notes.md` / `facts.md` hold this session's new identifiers, commands, gotchas, and decisions.
+   - Feature: `tasks.md` checkboxes match reality, `{name}-notes.md` / `facts.md` hold this session's new identifiers, commands, and gotchas, and `decisions.md` holds a `Claude` row for each real-option call the session made without asking (asks log themselves; `feature-management` `## Decision log`).
    - Bare repo: route per workspace-rules (`context/`, `plans/current.md`).
    - Docs created this session outside the scope dir (vault notes, other repos, hub or claude.ai artifacts): collect absolute paths and URLs for the handoff's `External docs`, plus this session's bundle dir `~/giantmem_archive/bundles/<slug>/<session id>/` (scripts and drafts from the scratchpad land there).
    - Shared docs touched this session: recheck the shared-docs rule (no dates, changelogs, or local paths).

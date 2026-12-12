@@ -2,6 +2,7 @@ import atexit
 import importlib.util
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -250,5 +251,90 @@ assert (
     == ""
 )
 assert lookups == []
+
+
+# run end: --off leaves a wrap marker; stop blocks once until the wrap skill runs
+def records(*blocks, kind="assistant"):
+    path = tmp / f"w{time.time_ns()}.jsonl"
+    recs = [
+        {"type": kind, "timestamp": "2099-01-01T00:00:00Z", "message": {"content": b}}
+        for b in blocks
+    ]
+    path.write_text("\n".join(json.dumps(r) for r in recs))
+    return str(path)
+
+
+SKILL_WRAP = [
+    {"type": "tool_use", "id": "w1", "name": "Skill", "input": {"skill": "wrap"}}
+]
+SKILL_OTHER = [
+    {"type": "tool_use", "id": "w2", "name": "Skill", "input": {"skill": "burn"}}
+]
+TYPED_WRAP = (
+    "<command-message>wrap</command-message>\n<command-name>/wrap</command-name>"
+)
+todos[:] = []
+
+os.environ["CLAUDE_CODE_SESSION_ID"] = "s5"
+mod.turn_on("s5", "plan.md")
+buf = io.StringIO()
+with redirect_stdout(buf):
+    mod.cli(["--off"])
+assert "wrap" in buf.getvalue(), buf.getvalue()
+assert mod.read_state(mod.state_path("s5")) is None
+assert mod.wrap_path("s5").exists()
+out = json.loads(
+    run(
+        {
+            "hook_event_name": "Stop",
+            "session_id": "s5",
+            "transcript_path": records(SKILL_OTHER),
+        }
+    )
+)
+assert out["decision"] == "block" and "`wrap` skill" in out["reason"], out
+assert not mod.wrap_path("s5").exists()
+assert (
+    run(
+        {
+            "hook_event_name": "Stop",
+            "session_id": "s5",
+            "transcript_path": records(SKILL_OTHER),
+        }
+    )
+    == ""
+)
+
+for wrapped in (records(SKILL_WRAP), records(TYPED_WRAP, kind="user")):
+    mod.turn_off("s6", wrap=True)
+    assert (
+        run({"hook_event_name": "Stop", "session_id": "s6", "transcript_path": wrapped})
+        == ""
+    )
+    assert not mod.wrap_path("s6").exists()
+
+# a wrap from before --off does not count
+mod.turn_off("s7", wrap=True)
+mod.wrap_path("s7").write_text(str(4102444800 + 1))
+assert (
+    json.loads(
+        run(
+            {
+                "hook_event_name": "Stop",
+                "session_id": "s7",
+                "transcript_path": records(SKILL_WRAP),
+            }
+        )
+    )["decision"]
+    == "block"
+)
+
+# /auto off typed by the user aborts: no wrap owed; re-entry clears a stale marker
+mod.turn_off("s8", wrap=True)
+run({"hook_event_name": "UserPromptSubmit", "session_id": "s8", "prompt": "/auto off"})
+assert not mod.wrap_path("s8").exists()
+mod.turn_off("s9", wrap=True)
+mod.turn_on("s9", "next")
+assert not mod.wrap_path("s9").exists()
 
 print("ok")

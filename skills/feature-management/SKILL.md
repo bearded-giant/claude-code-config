@@ -18,6 +18,7 @@ features/
 │   │   └── spec.md        # behavior contract relative to source-of-truth
 │   ├── tasks.md           # checkbox list, status auto-derives from %
 │   ├── facts.md           # beta flags, config, test commands
+│   ├── decisions.md       # decision log: answers asked + calls made without asking
 │   ├── meta.json          # machine-readable (swarm)
 │   ├── plan.md            # /plan-feature output
 │   ├── plans/current.md   # transient session scratchpad (deleted on complete)
@@ -190,6 +191,16 @@ Skip notes capture entirely. Do NOT buffer to a scratch file, do NOT prompt user
 - **During `/complete-feature` execution itself:** do NOT append further. File freezes as durable reference at the moment `/complete-feature` starts.
 - **After complete:** file stays in `features/{name}/`. Not merged into source-specs. Not pruned by `giantmem artifact stale`. Treated as `lifecycle: durable` per its frontmatter.
 
+## Decision log (`decisions.md`)
+
+`/new-feature` scaffolds `features/{name}/decisions.md`: `type: notes` frontmatter, then `| # | decision | options | choice | by | why |`. Missing (feature predates the scaffold) → create it with that shape on the first row.
+
+- Asks log themselves: `hooks/decision_log.py` (PostToolUse) appends every AskUserQuestion, its options with descriptions, the answer, and the user's notes (`by` = `user, asked <date> (session <id>)`), here or, with no active feature, in `.giantmem/context/decisions.md`. Never write a row for an ask.
+- Any session in an `in_progress` feature writes a row, silently and when the call is made, for each call made without asking that picks between real options, one a reversal would change code, behavior, or scope (`by` = `Claude`). Not for trivia (names, formatting, test layout).
+- `/auto` runs log every call (`commands/auto.md` `## Decision log`).
+- `why` cites evidence (`file:line`, review thread, MR) when the call rests on it. Append-only; a reversed call is a new row naming the row it revises.
+- Paused, complete, or no active feature: no `Claude` rows, except an `/auto` run with no feature (`.giantmem/context/decisions.md`).
+
 ## Feature todos → doit sync
 
 Hard link between multi-step feature work and the doit MCP. Code work blocked on the user (operator detail, or approval of a dangerous change), and decisions the user deferred (`Decide later`), get parked on the repo's doit list with `feature=<name>`. Everything else found during the work gets done this session (CLAUDE.md `### Proactive execution`). Docs and MRs are the source of truth; the doit item is the reminder. Once code is pushed in an MR, the MR tracks it and the item is landed. doit data lives at `~/.local/share/nvim/doit/lists/` and is written only by doitd (the MCP forwards its tools to it); only ever touch it via the doit MCP tools, never by reading/writing JSON.
@@ -216,7 +227,7 @@ Owed items need no ask; the owed item is the gate. Decisions always get asked fi
 
 The doc is the source of truth; the item is the reminder. Every `## Open Questions for User` entry in a `.giantmem/` doc has exactly one `decision` item, and every `decision` item points at exactly one entry.
 
-- Entries come from deferral only. A question gets asked first (AskUserQuestion, recommended option first, `Decide later` last). Answered → the answer goes in the doc body (decisions table), no entry, no item. `Decide later`, or nobody to ask (`/auto` run, subagent, workflow, babysit loop) → entry + item.
+- Entries come from deferral only. A question gets asked first (AskUserQuestion, recommended option first, `Decide later` last). Answered → the answer goes in the doc body (the hook logs the ask to `decisions.md`), no entry, no item. `Decide later`, or nobody to ask (`/auto` run, subagent, workflow, babysit loop) → entry + item.
 - Write the item in the same turn the doc gains or rewords an entry. Say `deferred N decisions to <list>` in chat.
 - List: the repo list (`### List resolution` below). Doc in a feature dir → `feature=<that feature>`, primed or not; repo-level doc → no `feature`. `worktree` as usual.
 - Item: `add_todo type=decision` on that list, no `owe`. A design decision is feature work, not an inbox action, so it never twins into `daily`. Text = its topic as a short question (≤ 40 chars, `### Title`); description opens `ref: <doc abs path>`, then `question:` (the entry verbatim), `why` (what it blocks), and `links`. `[BLOCKING]` → priority `urgent`, `[non-blocking]` → none. No `claude:`.
