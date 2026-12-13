@@ -48,6 +48,17 @@ send b a
 same "carry back"
 [ "$(cat "$T/a/w")" = wip ] || fail "receiver work missing after carry back"
 
+# paths in .carry-skip stay machine-local on both sides
+(cd "$T/a" && echo base > local.json && echo local.json > .carry-skip && git add local.json .carry-skip && git commit -qm skip && echo a-only > local.json)
+send a b
+[ "$(cat "$T/b/local.json")" = base ] || fail "skipped path was carried"
+(cd "$T/b" && echo b-only > local.json)
+(cd "$T/a" && echo z >> f1)
+send a b || fail "receiver dirty only in a skipped path was refused"
+[ "$(cat "$T/b/local.json")" = b-only ] || fail "receiver's skipped path overwritten"
+[ "$(cat "$T/a/local.json")" = a-only ] || fail "sender's skipped path changed"
+grep -q z "$T/b/f1" || fail "work beside a skipped path not carried"
+
 # receiver has work that was never carried: refuse and touch nothing
 (cd "$T/b" && echo local > x)
 (cd "$T/a" && echo y >> f1)
