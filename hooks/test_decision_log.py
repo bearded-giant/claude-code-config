@@ -108,6 +108,15 @@ ctx = repo / ".giantmem" / "context" / "decisions.md"
 assert ctx.read_text().startswith("---\ntype: notes\nrepo: repo\n"), ctx.read_text()
 assert "| 2 | Ship now?" in ctx.read_text()
 
+# token-shaped free-text answer (pasted oauth code) never lands in the log
+code = "9XXUQ4XNckCjr8cZ6qjTLfql74AJcJEGht8Hpdgn#01D_sHuRscXXjQh6Kf6iWrcEv"
+run(repo, {"questions": [Q2], "answers": {Q2["question"]: code}})
+assert code not in ctx.read_text()
+assert "| 3 | Ship now? | Yes: go | <redacted> |" in ctx.read_text(), ctx.read_text()
+plain = "Yes, but wait for the deploy"
+run(repo, {"questions": [Q2], "answers": {Q2["question"]: plain}})
+assert plain in ctx.read_text()
+
 # no workspace, other tools, bypass: nothing written
 bare = tmp / "bare"
 bare.mkdir()

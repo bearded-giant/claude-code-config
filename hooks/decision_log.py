@@ -12,6 +12,8 @@ BYPASS_ENV = "DECISION_LOG"
 HEADER = "| # | decision | options | choice | by | why |\n|---|---|---|---|---|---|\n"
 ROW_NUM = re.compile(r"^\|\s*(\d+)\s*\|", re.MULTILINE)
 UPDATED = re.compile(r"^updated: .*$", re.MULTILINE)
+# a pasted auth code or key is one long unbroken run; the log is synced and indexed
+TOKEN = re.compile(r"[A-Za-z0-9_#.+/=-]{32,}")
 
 
 def load(name):
@@ -60,7 +62,10 @@ def rows(payload, by):
         )
         decision = f"[{q['header']}] {text}" if q.get("header") else text
         why = (notes.get(text) or {}).get("notes") or ""
-        out.append([decision, options, answers[text], by, why])
+        choice = answers[text]
+        if TOKEN.fullmatch(choice.strip()):
+            choice = "<redacted>"
+        out.append([decision, options, choice, by, why])
     return out
 
 
