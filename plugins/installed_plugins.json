@@ -31,16 +31,6 @@
         "gitCommitSha": "55b58ec6e5649104f926ba7558b567dc8d33c5ff"
       }
     ],
-    "rust-analyzer-lsp@claude-plugins-official": [
-      {
-        "scope": "user",
-        "installPath": "/Users/bryan/.claude/plugins/cache/claude-plugins-official/rust-analyzer-lsp/1.0.0",
-        "version": "1.0.0",
-        "installedAt": "2026-02-15T02:12:07.842Z",
-        "lastUpdated": "2026-02-15T02:12:07.842Z",
-        "gitCommitSha": "2cd88e7947b7382e045666abee790c7f55f669f3"
-      }
-    ],
     "typescript-lsp@claude-plugins-official": [
       {
         "scope": "user",
@@ -78,7 +68,11 @@
         "version": "3.2.0",
         "installedAt": "2026-04-15T15:08:55.142Z",
         "lastUpdated": "2026-10-08T20:19:20.784Z",
-        "gitCommitSha": "2e08b9177c07bb7249a8a2d1a6758e5db281d002"
+        "gitCommitSha": "2e08b9177c07bb7249a8a2d1a6758e5db281d002",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./"
+        }
       }
     ],
     "kai-review@kai": [
@@ -145,7 +139,11 @@
         "version": "1.1.0",
         "installedAt": "2026-08-31T00:56:58.911Z",
         "lastUpdated": "2026-11-30T02:31:14.596Z",
-        "gitCommitSha": "04d61f9e2391d5c963b3750e9d48eb78046d4d74"
+        "gitCommitSha": "04d61f9e2391d5c963b3750e9d48eb78046d4d74",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/bigquery"
+        }
       }
     ],
     "fargate-jobs@skio": [
@@ -156,7 +154,11 @@
         "version": "1.0.0",
         "installedAt": "2026-06-05T16:22:52.937Z",
         "lastUpdated": "2026-06-05T16:22:52.937Z",
-        "gitCommitSha": "a1a35ec47062de3722011a3b304fbe276dfc5c89"
+        "gitCommitSha": "a1a35ec47062de3722011a3b304fbe276dfc5c89",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/fargate-jobs"
+        }
       },
       {
         "scope": "user",
@@ -164,7 +166,11 @@
         "version": "1.0.0",
         "installedAt": "2026-08-31T00:56:24.420Z",
         "lastUpdated": "2026-08-31T00:56:24.420Z",
-        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a"
+        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/fargate-jobs"
+        }
       }
     ],
     "linear-triage@skio": [
@@ -183,7 +189,11 @@
         "version": "1.0.12",
         "installedAt": "2026-08-31T00:57:42.322Z",
         "lastUpdated": "2026-11-30T02:31:14.594Z",
-        "gitCommitSha": "04d61f9e2391d5c963b3750e9d48eb78046d4d74"
+        "gitCommitSha": "04d61f9e2391d5c963b3750e9d48eb78046d4d74",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/linear-triage"
+        }
       }
     ],
     "opensearch-logs@skio": [
@@ -202,7 +212,11 @@
         "version": "1.0.1",
         "installedAt": "2026-08-31T00:58:35.154Z",
         "lastUpdated": "2026-08-31T00:58:35.154Z",
-        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a"
+        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/opensearch-logs"
+        }
       }
     ],
     "subscriptions@skio": [
@@ -213,7 +227,11 @@
         "version": "1.0.0",
         "installedAt": "2026-06-05T16:22:52.937Z",
         "lastUpdated": "2026-06-05T16:22:52.937Z",
-        "gitCommitSha": "a1a35ec47062de3722011a3b304fbe276dfc5c89"
+        "gitCommitSha": "a1a35ec47062de3722011a3b304fbe276dfc5c89",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/subscriptions"
+        }
       },
       {
         "scope": "user",
@@ -221,7 +239,11 @@
         "version": "1.0.0",
         "installedAt": "2026-08-31T00:57:08.571Z",
         "lastUpdated": "2026-08-31T00:57:08.571Z",
-        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a"
+        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/subscriptions"
+        }
       }
     ],
     "worktrees@skio": [
@@ -243,7 +265,11 @@
         "version": "1.0.0",
         "installedAt": "2026-06-05T16:22:52.937Z",
         "lastUpdated": "2026-06-05T16:22:52.937Z",
-        "gitCommitSha": "a1a35ec47062de3722011a3b304fbe276dfc5c89"
+        "gitCommitSha": "a1a35ec47062de3722011a3b304fbe276dfc5c89",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/debug-features"
+        }
       },
       {
         "scope": "user",
@@ -251,7 +277,11 @@
         "version": "1.0.0",
         "installedAt": "2026-08-31T00:57:58.208Z",
         "lastUpdated": "2026-08-31T00:57:58.208Z",
-        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a"
+        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/debug-features"
+        }
       }
     ],
     "hasura-schema@skio": [
@@ -262,7 +292,11 @@
         "version": "1.0.0",
         "installedAt": "2026-06-05T16:22:52.937Z",
         "lastUpdated": "2026-06-05T16:22:52.937Z",
-        "gitCommitSha": "a1a35ec47062de3722011a3b304fbe276dfc5c89"
+        "gitCommitSha": "a1a35ec47062de3722011a3b304fbe276dfc5c89",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/hasura-schema"
+        }
       },
       {
         "scope": "user",
@@ -270,7 +304,11 @@
         "version": "1.0.0",
         "installedAt": "2026-08-31T00:57:21.296Z",
         "lastUpdated": "2026-08-31T00:57:21.296Z",
-        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a"
+        "gitCommitSha": "a998eae2c6c990e20c3877eb77ec25e40a47ba9a",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/hasura-schema"
+        }
       }
     ],
     "shopify-extensions@skio": [
@@ -300,7 +338,11 @@
         "version": "2.0.0",
         "installedAt": "2026-08-31T00:57:29.904Z",
         "lastUpdated": "2026-10-27T17:17:46.680Z",
-        "gitCommitSha": "d600373faa93a44dfbef548086fa6c8b06c102b4"
+        "gitCommitSha": "d600373faa93a44dfbef548086fa6c8b06c102b4",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/dev-workflow"
+        }
       }
     ],
     "ponytail@ponytail": [
@@ -310,7 +352,11 @@
         "version": "5.1.0",
         "installedAt": "2026-06-13T14:06:54.758Z",
         "lastUpdated": "2026-10-08T20:17:21.083Z",
-        "gitCommitSha": "9cc65d03aa2da1db7121b912d03596409ee340b8"
+        "gitCommitSha": "9cc65d03aa2da1db7121b912d03596409ee340b8",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./"
+        }
       }
     ],
     "typesafe@typesafe-ai": [
@@ -320,7 +366,11 @@
         "version": "0.5.7",
         "installedAt": "2026-09-24T19:38:57.721Z",
         "lastUpdated": "2026-09-24T19:38:57.721Z",
-        "gitCommitSha": "65a39f393687675ce170e6094757de20370365b9"
+        "gitCommitSha": "65a39f393687675ce170e6094757de20370365b9",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./"
+        }
       }
     ],
     "kai@kai-local": [
@@ -335,11 +385,29 @@
     "neon-postgres@neon": [
       {
         "scope": "user",
-        "installPath": "/Users/bryan/.claude/plugins/cache/neon/neon-postgres/3.1.1",
-        "version": "3.1.1",
+        "installPath": "/Users/bryan/.claude/plugins/cache/neon/neon-postgres/3.1.2",
+        "version": "3.1.2",
         "installedAt": "2026-12-01T14:38:28.943Z",
-        "lastUpdated": "2026-12-03T00:19:23.186Z",
-        "gitCommitSha": "0ee61459945ce5c1009850d5711e0e97550bed22"
+        "lastUpdated": "2026-12-12T11:48:21.778Z",
+        "gitCommitSha": "974866428f5ac6b479f35e6e8f876a067ae991b9",
+        "entryDeclarations": {
+          "strict": true,
+          "relativeSource": "./plugins/neon-postgres"
+        }
+      }
+    ],
+    "figma@claude-plugins-official": [
+      {
+        "scope": "user",
+        "installPath": "/Users/bryan/.claude/plugins/cache/claude-plugins-official/figma/2.2.211",
+        "version": "2.2.211",
+        "installedAt": "2026-12-12T16:18:31.808Z",
+        "lastUpdated": "2026-12-12T16:18:31.808Z",
+        "gitCommitSha": "43a06ff1738935ad5c3d9b0437b5373aaf45cdc3",
+        "entryDeclarations": {
+          "strict": true,
+          "sourceIsExternal": true
+        }
       }
     ]
   }
