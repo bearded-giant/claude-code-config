@@ -112,6 +112,16 @@ export function sessionForPane(paneId: string): Session | null {
   return registry.list().find(s => s.state === 'active' && proc(s.pid)?.ppid === claude.pid) ?? null
 }
 
+export function paneForSession(sessionId: string): string | null {
+  const reg = registry.get(sessionId)
+  if (!reg || reg.state !== 'active') return null
+  const parent = proc(reg.pid)?.ppid
+  for (const pane of listPanes()) {
+    if (parent !== undefined && claudeIn(pane.pid)?.pid === parent) return pane.id
+  }
+  return null
+}
+
 export function planRestart(filter: string): Target[] {
   const found = listPanes()
     .map(pane => ({ pane, claude: claudeIn(pane.pid) }))
