@@ -117,7 +117,7 @@ The worktree prefix functions from dotfiles load on the box with their bases und
 
 `git worktree list` on the box prints physical home paths for worktrees the clone script made and bridged paths for ones the prefix functions made. Both resolve to the same files; the cwd you start sessions from is what matters, and that stays `$BRIDGE/...`.
 
-`scripts/pull-from-vps.sh <path-under-dev>` commits and pushes box-side edits and pulls them on the laptop in one go, for when a phone session left work uncommitted. It asks before committing on the box, and the laptop checkout must be clean for the pull.
+`scripts/pull-from-vps.sh <path-under-dev>` commits and pushes box-side edits and pulls them on the laptop in one go, for when a phone session left work uncommitted. It asks before committing on the box, and the laptop checkout must be clean for the pull. Pushed work needs neither: the `repo_autopull.py` SessionStart hook fast-forwards claude-code-config, dotfiles, do-it.nvim and giant-tooling on whichever machine starts a session, as long as the checkout is clean, on its default branch, and has no unpushed commits. Anything it skips is listed at the next session start.
 
 ## Managing sessions and the daemon
 
