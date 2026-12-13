@@ -1,7 +1,7 @@
 names,path,notes
 monolith|customcheckout,/Users/bryan/dev/python/cc-wt,
 auth service,/Users/bryan/dev/python/recharge-auth-wt/main,
-dotfiles,/Users/bryan/dotfiles,all configs incl nvim and tmux
+dotfiles,/Users/bryan/dotfiles,
 mas|ma2|merchant analytics,/Users/bryan/dev/python/mas,
 giantmem,/Users/bryan/dev/giant-tooling/giantmem,
 giant-tooling,/Users/bryan/dev/giant-tooling,
@@ -11,7 +11,7 @@ kai-live,/Users/bryan/dev/ai/kai-live,pull only - local use of kai is this dir
 watchtower,/Users/bryan/dev/ai/recharge-watchtower,
 frontend,/Users/bryan/dev/javascript/frontend-wt,
 mdlive,/Users/bryan/dev/mdlive,
-gitlab-tools|gitlab-monitor|glmon,/Users/bryan/dev/python/gitlab-tools,gitlab-monitor is in gitlab-tools
+gitlab-tools|gitlab-monitor|glmon,/Users/bryan/dev/python/gitlab-tools,
 cellar|cellar-db,/Users/bryan/dev/golang/cellar,
 splunk-cli,/Users/bryan/dev/splunk-cli,
 redis-tui,/Users/bryan/dev/redis-tui,
@@ -25,21 +25,21 @@ frost,/Users/bryan/dev/skio/frost-wt,
 merchant-mcp,/Users/bryan/dev/ai/recharge-merchant-mcp-wt,
 mcp-template,/Users/bryan/dev/ai/recharge-mcp-template,
 monitor,/Users/bryan/dev/ai/monitor,ai-tooling/monitor; greptile auto-approves here
-engine|data engine|data-engine|investigator-v2|inv-v2|inv2|inv|investigator,/Users/bryan/dev/ai/ai-platform-wt,"the investigator (data backplane for the agents; Vercel project investigator-v2) lives in the ai-platform monorepo as apps/engine since the 2026-11-10 cutover (first tag engine-v0.111.0): origin = GitHub RechargePayments/ai-platform (PRs, Greptile, rulesets, Actions deploys); worktree layout (helper aiwt); merge: github; babysit-merge; automerge (the gate merges as App rc-ai-platform-automerge, bypass actor of the main ruleset, which asks a code owner to approve); engine tags engine-vX.Y.Z; golden runs store stays at /Users/bryan/dev/ai/investigator-v2-wt/golden-runs (each worktree's apps/engine/golden-runs links to it)"
+engine|data engine|data-engine|investigator-v2|inv-v2|inv2|inv|investigator,/Users/bryan/dev/ai/ai-platform-wt,apps/engine in the ai-platform monorepo; merge: github; babysit-merge; automerge
 auth-session-sync|session-sync,/Users/bryan/dev/python/dapr/auth-session-sync,
 zendesk-mcp|zendesk,/Users/bryan/dev/ai/zendesk-mcp,
 gcp_project|gcp-project,/Users/bryan/dev/infra/gcp_project,reusable gcp project module only; IAM bindings + ingress live in infra/terraform and infra/helm-core
 db-schema,/Users/bryan/dev/db-schema,liquibase schema repo; DDL MRs for every mysql db incl. concierge
-semantic-layer|recharge-semantic-layer,/Users/bryan/dev/data-eng/recharge-semantic-layer,"DE-owned semantic layer package + HTTP service, deploys Vercel project recharge-semantic-layer (serves investigator-v2); GitLab engineering/data-engineering/recharge-semantic-layer (id 1382), plain checkout; DE reviews and merges; release = tag vX.Y.Z on main (publish wheel to recharge-packages, vercel-env-sync, vercel-deploy), then bump recharge-merchant-mcp"
-artifacts-hub|artifact-hub|artifact-publish,/Users/bryan/dev/ai/artifact-publish,"Next hub in hub/ (Vercel project artifacts-hub-next, git-linked, Root Directory hub, Neon + Blob, better-auth Google sign-in for rechargeapps.com); origin = GitHub RechargePayments/ai-artifacts-hub; code via PR (Greptile); merge: github; babysit-merge (standing order: every PR ships, babysits, and merges end to end)"
-remi for shoppers|concierge|thirdbot,/Users/bryan/dev/ai/thirdbot,Remi for Shoppers (shopremi.ai) texting agent for subscription customers; Vercel app (API api.shopremi.ai + apps/inbox + apps/web); plain `remi` = the merchant-side remi stack in remi-wt
-spaceship-mcp|spaceship|spaceship dns,/Users/bryan/dev/ai/spaceship-mcp,"Spaceship DNS MCP; origin = GitHub bearded-giant/spaceship-mcp (public; personal, no MR; push over SSH since the gh token lacks workflow scope); registered as user-scope MCP `spaceship` (SPACESHIP_TOOLSETS=dns,availability: DNS records plus list/get domains, nameservers, locks; no paid register/renew/transfer; re-add as `claude mcp add -s user spaceship -e ... -- node <path>`, name before `-e` since `-e` is variadic; SPACESHIP_API_KEY/SPACESHIP_API_SECRET inherited from shell env, not set in the registration); rebuild with `pnpm build` after pulling"
-forge-mcp|snowflake-mcp|internal snowflake mcp|snowflake internal mcp,/Users/bryan/dev/ai/forge-mcp,"hosted internal Snowflake MCP (forge-mcp.infra.rechargeapps.com/mcp, registered user-scope as recharge-snowflake-mcp); GitLab engineering/data-engineering/forge-mcp; plugin twin recharge-snowflake-mcp-v2"
-snowflake-mcp-plugin|recharge-snowflake-mcp-v2,/Users/bryan/dev/ai/recharge-snowflake-mcp-v2,"laptop plugin twin of forge-mcp (stdio, per-user PAT); the analyst skills live here"
-beryl|mike-inv-poc|inv-poc,/Users/bryan/dev/ai/mike-inv-poc,Mike's investigator POC on eve (GitHub mike600/vercel_eve); read-only reference for poc-backport
-ai-platform|platform|agent-api|front door,/Users/bryan/dev/ai/ai-platform-wt,"AI platform monorepo (pnpm + turbo; apps/agent-api = Vercel project ai-agent-api, root directory apps/agent-api); origin = GitHub RechargePayments/ai-platform (PRs, Greptile, rulesets, Actions deploys); worktree layout (bare + siblings, helper aiwt); merge: github; babysit-merge; automerge (the gate merges as App rc-ai-platform-automerge, bypass actor of the main ruleset, which asks a code owner to approve); per-app release tags <app>-vX.Y.Z (engine-vX.Y.Z for apps/engine, the investigator); phase 0.5 moves agent-hub in as apps/hub"
-gong-mcp|gong,/Users/bryan/dev/ai/gong-mcp,Gong MCP; GitLab ai-tooling/gong-mcp
-recharge-google-oauth|google-oauth,/Users/bryan/dev/python/recharge-google-oauth,"shared Google to Recharge internal_session OAuth bridge lib (GitLab engineering/recharge-google-oauth, poetry, no lockfile); semver tag on main publishes to package registry project 196; consumers incl. recharge-auth and remi orchestrator"
-tidelock,/Users/bryan/dev/ai/tidelock,"agy delegate supervisor (Bun + Effect TS CLI + daemon), bare-worktree aware; neon and carbon code-change delegate; derived from steamfield/foreman (MIT), no upstream tracking; origin = GitHub bearded-giant/tidelock (personal, no PR; push over SSH); state ~/.tidelock; landing page site/ deploys via .github/workflows/pages.yml to tidelock.beardedgiant.tools (CNAME on Spaceship to bearded-giant.github.io; brand kit stays out of the repo); install = bun run build, copy + rename dist/tidelock into ~/.local/bin (in-place overwrite gets killed, exit 137)"
-ai-reports|slayer,/Users/bryan/dev/ai/ai-reports-wt,"Slayer reporting agent and web app for merchants (Next.js + eve); origin = GitHub RechargePayments/ai-reports (PRs, Greptile, Actions automerge ported from ai-platform: ci/automerge.py squash-merges at Greptile 5/5 with green checks and no open thread); worktree layout (bare + siblings, helper arwt); merge: github; babysit-merge; feature docs and the Reportslayer study stay in the plain dir /Users/bryan/dev/ai/ai-reports (not a git repo); Vercel project ai-report-slayer on team rechargeapps (prod host slayer.recharge-ai.app, linked to the repo with git deploys off in vercel.json; vbs config projects/ai-report-slayer.toml; vault path secret/ai-tools/prod/ai-reports); release = merge to main (release.yml tags vX.Y.Z, staged deploy, smoke, promote)"
-doit-web|doit web,/Users/bryan/dev/javascript/doit-web,"browser UI for doit lists (Next.js + shadcn/ui, no Spark); origin = GitHub bearded-giant/doit-web (private; personal, no PR); calls doit-server /api/sync/changes and /api/ops with machine token web (full scope: deletes and list actions behind confirms); Vercel project doit-web on beardedgiant-llc via env -u VERCEL_TOKEN vercel --global-config ~/.vercel-personal, host todo.beardedgiant.tools (doit.beardedgiant.tools is doit-server), app password login (DOIT_WEB_USER/DOIT_WEB_PASSWORD) with Vercel Authentication only on deployment URLs, deploys by vercel deploy --prod (no git link)"
+semantic-layer|recharge-semantic-layer,/Users/bryan/dev/data-eng/recharge-semantic-layer,
+artifacts-hub|artifact-hub|artifact-publish,/Users/bryan/dev/ai/artifact-publish,merge: github; babysit-merge
+remi for shoppers|concierge|thirdbot,/Users/bryan/dev/ai/thirdbot,plain `remi` = the merchant-side remi stack in remi-wt
+spaceship-mcp|spaceship|spaceship dns,/Users/bryan/dev/ai/spaceship-mcp,
+forge-mcp|snowflake-mcp|internal snowflake mcp|snowflake internal mcp,/Users/bryan/dev/ai/forge-mcp,
+snowflake-mcp-plugin|recharge-snowflake-mcp-v2,/Users/bryan/dev/ai/recharge-snowflake-mcp-v2,
+beryl|mike-inv-poc|inv-poc,/Users/bryan/dev/ai/mike-inv-poc,read-only reference for poc-backport
+ai-platform|platform|agent-api|front door,/Users/bryan/dev/ai/ai-platform-wt,merge: github; babysit-merge; automerge
+gong-mcp|gong,/Users/bryan/dev/ai/gong-mcp,
+recharge-google-oauth|google-oauth,/Users/bryan/dev/python/recharge-google-oauth,
+tidelock,/Users/bryan/dev/ai/tidelock,
+ai-reports|slayer,/Users/bryan/dev/ai/ai-reports-wt,merge: github; babysit-merge; automerge
+doit-web|doit web,/Users/bryan/dev/javascript/doit-web,
