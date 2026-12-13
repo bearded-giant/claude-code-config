@@ -15,6 +15,7 @@ import {
 import { mkdirSync, writeFileSync, statSync, realpathSync } from 'fs'
 import { join, sep } from 'path'
 import { STATE_DIR, INBOX_DIR, SESSIONS_CHANNEL_ID, getDiscordToken, MOCK_DISCORD } from './config.ts'
+import { answerAsk } from './ask.ts'
 import { readAccess, saveAccess, pruneExpired, drainApprovals } from './access.ts'
 import { registry } from './registry.ts'
 import { handleControlDM } from './control.ts'
@@ -395,6 +396,10 @@ export class DiscordBot {
       const content = msg.content || (atts.length > 0 ? '(attachment)' : '')
 
       if (access.ackReaction) void msg.react(access.ackReaction).catch(() => {})
+      if (atts.length === 0 && answerAsk(sess.sessionId, content)) {
+        void msg.react('✅').catch(() => {})
+        return
+      }
 
       registry.deliver(sess.sessionId, {
         kind: 'message',

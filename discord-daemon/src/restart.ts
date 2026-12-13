@@ -1,6 +1,7 @@
 import { spawnSync } from 'child_process'
 import { existsSync, readFileSync, readdirSync, readlinkSync } from 'fs'
 import { registry } from './registry.ts'
+import type { Session } from './types.ts'
 
 const SAFE = /^[A-Za-z0-9._:=/-]+$/
 const KEEP_FLAGS = new Set(['--effort', '--model'])
@@ -102,6 +103,13 @@ function listPanes(): Pane[] {
     const [id = '', pid = '0', session = '', state = '', transcriptId = ''] = line.split('\t')
     return { id, pid: Number(pid), session, state, transcriptId }
   })
+}
+
+export function sessionForPane(paneId: string): Session | null {
+  const pane = listPanes().find(p => p.id === paneId)
+  const claude = pane ? claudeIn(pane.pid) : null
+  if (!claude) return null
+  return registry.list().find(s => s.state === 'active' && proc(s.pid)?.ppid === claude.pid) ?? null
 }
 
 export function planRestart(filter: string): Target[] {

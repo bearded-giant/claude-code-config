@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { DAEMON_TOKEN, BIND_HOST, BIND_PORT, MOCK_DISCORD } from './config.ts'
 import { registry } from './registry.ts'
-import { restartSessions } from './restart.ts'
+import { restartSessions, sessionForPane } from './restart.ts'
+import { formatAsk, registerAsk } from './ask.ts'
 import { metrics } from './metrics.ts'
 import type { DiscordBot } from './discord.ts'
 
@@ -16,6 +17,16 @@ const RestartBody = z.object({
   target: z.string().regex(/^[A-Za-z0-9._-]+$/),
   force: z.boolean().optional(),
   dry_run: z.boolean().optional(),
+})
+
+const AskBody = z.object({
+  pane: z.string().regex(/^%\d+$/),
+  questions: z.array(z.object({
+    question: z.string(),
+    header: z.string().optional(),
+    multiSelect: z.boolean().optional(),
+    options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
+  })).min(1),
 })
 
 const SendBody = z.object({
@@ -114,6 +125,20 @@ async function handle(req: Request, bot: DiscordBot): Promise<Response> {
     } catch (err) {
       return json({ error: `bad body: ${(err as Error).message}` }, 400)
     }
+  }
+
+  if (req.method === 'POST' && path === '/ask') {
+    let body: z.infer<typeof AskBody>
+    try { body = AskBody.parse(await req.json()) } catch (err) { return json({ error: `bad body: ${(err as Error).message}` }, 400) }
+    const sess = sessionForPane(body.pane)
+    if (!sess) return json({ relayed: false })
+    try {
+      await bot.sendToThread(sess.threadId, formatAsk(body.questions))
+    } catch (e) {
+      return json({ error: (e as Error).message }, 500)
+    }
+    registerAsk(sess.sessionId, body.pane, body.questions)
+    return json({ relayed: true })
   }
 
   const sessMatch = path.match(/^\/sessions\/([^/]+)(?:\/(.+))?$/)
