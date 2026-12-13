@@ -144,6 +144,7 @@ After a devbox reboot, `scripts/restore-vps-tmux.sh` recreates sessions from `~/
 
 | Symptom | Cause and fix |
 |---|---|
+| Copy in the box's tmux never reaches the Mac clipboard | The laptop's tmux runs `set-clipboard off` with `allow-passthrough on`, so it drops a bare OSC 52 from the nested tmux. The box's `~/.tmux.conf` needs the `terminal-overrides[90]` line from `setup-vps.sh`, which sends the copy both wrapped for passthrough and bare. Setup leaves an existing `~/.tmux.conf` alone, so add the line by hand on an older box. A client reads its terminal capabilities when it attaches: detach (`C-b d`) and reattach after the change. |
 | `Discord start failed: DiscordjsError [TokenInvalid]` | Discord revoked the token; regenerate and set it in `.env` on both machines |
 | a slot's `auth status` shows the wrong `subscriptionType` | the authorize page used the browser's active organization; switch it on claude.ai or sign in from a private window, then log in again |
 | transcripts land under a `-home-...` slug | the session started from the physical home path, or the bridge is a symlink or missing; `mount \| grep <bridge path>` on the box, start from `$BRIDGE/...`, rerun setup if the mount is gone |

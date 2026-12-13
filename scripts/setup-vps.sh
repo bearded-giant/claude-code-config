@@ -285,6 +285,8 @@ set -g base-index 1
 setw -g pane-base-index 1
 setw -g mode-keys vi
 set -s set-clipboard on
+# copy works nested or not: the laptop's tmux (set-clipboard off, allow-passthrough on) forwards the wrapped copy and drops the bare one; a bare terminal ignores the wrap
+set -s terminal-overrides[90] 'xterm*:Ms=\EPtmux;\E\E]52;%p1%s;%p2%s\a\E\\\E]52;%p1%s;%p2%s\a'
 TMUX
   green "  ~/.tmux.conf written (C-b prefix, red bar: nests under the laptop's C-a)"
 else
