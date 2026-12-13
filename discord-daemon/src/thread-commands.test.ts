@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { parseThreadCommand } from './thread-commands.ts'
+import { formatUsage, parseThreadCommand } from './thread-commands.ts'
 
 describe('parseThreadCommand', () => {
   test('slash command with args becomes one line', () => {
@@ -29,5 +29,30 @@ describe('parseThreadCommand', () => {
     expect(parseThreadCommand('restart please')).toBeNull()
     expect(parseThreadCommand('1')).toBeNull()
     expect(parseThreadCommand('/ wrap')).toBeNull()
+  })
+})
+
+describe('usage', () => {
+  test('/usage is answered by the daemon, not typed into claude', () => {
+    expect(parseThreadCommand('/usage')).toEqual({ kind: 'usage' })
+    expect(parseThreadCommand('!usage')).toEqual({ kind: 'usage' })
+  })
+
+  test('formats the statusline lines plus context, cost and limits', () => {
+    const out = formatUsage({
+      ts: 1000,
+      lines: ['[E] │ opus │ ◑ 62%', '5h ◔ 31% │ 7d ◑ 48%'],
+      context_window: { used_percentage: 23, context_window_size: 1_000_000 },
+      cost: { total_cost_usd: 15.996 },
+      rate_limits: { five_hour: { used_percentage: 31.4 } },
+    }, 1012)
+    expect(out).toContain('(12s ago)')
+    expect(out).toContain('5h ◔ 31% │ 7d ◑ 48%')
+    expect(out).toContain('context 23% of 1M · session $16.00 · 5h 31%')
+  })
+
+  test('old snapshot says stale, missing one says why', () => {
+    expect(formatUsage({ ts: 0, lines: ['x'] }, 600)).toContain('stale: 10 min old')
+    expect(formatUsage(null)).toContain('no statusline snapshot')
   })
 })

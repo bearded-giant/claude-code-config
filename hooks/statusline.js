@@ -21,6 +21,7 @@ const BLUE = '\x1b[38;5;75m';
 const BLINK_RED = '\x1b[5;31m';
 
 const STATE_DIR = path.join(os.tmpdir(), 'claude-statusline');
+const SNAPSHOT_WIDTH = 240;
 const MAX_TOOLS = 50;
 
 
@@ -615,6 +616,26 @@ function usageGauges(compact, showModels = true, orgId = '') {
   } catch (e) { return []; }
 }
 
+const stripAnsi = s => String(s).replace(/\x1b\[[0-9;]*m/g, '');
+
+// plain-text copy of what the pane shows, read by the discord daemon's /usage
+function writeSnapshot(sessionId, data, lines) {
+  if (!sessionId) return;
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    const file = path.join(STATE_DIR, `snapshot-${sessionId}.json`);
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({
+      ts: Date.now() / 1000,
+      lines: lines.filter(Boolean).map(stripAnsi),
+      rate_limits: data.rate_limits || null,
+      context_window: data.context_window || null,
+      cost: data.cost || null,
+    }));
+    fs.renameSync(tmp, file);
+  } catch (e) {}
+}
+
 // --- transcript parsing (incremental) ---
 
 function loadState(sessionId) {
@@ -1191,6 +1212,7 @@ const renderTick = () => {
 
     // minimal: one line only \u2014 keep usage on it, nothing else can carry it
     if (cfg.style === 'minimal' || !cfg.line2) {
+      writeSnapshot(sessionId, data, [fitLine1(SNAPSHOT_WIDTH, seg).line1]);
       process.stdout.write(fitSolo(width, seg, fit));
       return;
     }
@@ -1280,6 +1302,7 @@ const renderTick = () => {
       }
     }
 
+    writeSnapshot(sessionId, data, [fitLine1(SNAPSHOT_WIDTH, seg).line1, line2]);
     line2 = packLine2(width, spilled, line2 ? line2.split(sep) : [], sep);
 
     if (line2) {
@@ -1309,5 +1332,5 @@ module.exports = {
   buildLine1, fitLine1, fitSolo, packLine2, isStale, fmtToolFeed, charWidth,
   fmtPreflight, fmtMr, fmtMcp, matchOrg, pinAccount, badgeFor, DEFAULT_BADGES, pickOrgs, slotAccount, slotTier,
   isAntigravity, modelLabel, modelLetter, readEffort, effortLabel, contextGauge,
-  agyQuotaGauges, agySubagents, agyTmuxState, syncPaneState,
+  agyQuotaGauges, agySubagents, agyTmuxState, syncPaneState, writeSnapshot, stripAnsi,
 };

@@ -288,6 +288,9 @@ def record_failure(exc):
 
 
 def main():
+    # browser cookies + keychain exist only on the mac; elsewhere the cache arrives by sync
+    if sys.platform != "darwin":
+        sys.exit(0)
     if not acquire_lock():
         sys.exit(0)
     try:

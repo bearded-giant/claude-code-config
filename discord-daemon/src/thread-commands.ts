@@ -1,8 +1,12 @@
 import { spawnSync } from 'child_process'
+import { readFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { paneForSession, restartSessions } from './restart.ts'
 
 export type ThreadCommand =
   | { kind: 'restart'; force: boolean }
+  | { kind: 'usage' }
   | { kind: 'blocked'; name: string }
   | { kind: 'slash'; line: string }
 
@@ -18,13 +22,56 @@ export function parseThreadCommand(text: string): ThreadCommand | null {
   const name = m[1]!.toLowerCase()
   const args = (m[2] ?? '').replace(/\s*\n\s*/g, ' ').trim()
   if (name === 'restart') return { kind: 'restart', force: /(^|\s)--force(\s|$)/.test(args) }
+  // claude's own /usage is a dialog the thread cannot see; the statusline snapshot can
+  if (name === 'usage') return { kind: 'usage' }
   if (BLOCKED.has(name)) return { kind: 'blocked', name }
   return { kind: 'slash', line: `/${m[1]}${args ? ` ${args}` : ''}` }
 }
 
 function paneState(pane: string): string {
-  const r = spawnSync('tmux', ['show-option', '-pqv', '-t', pane, '@claude_state'], { encoding: 'utf8', timeout: 5_000 })
+  return paneOption(pane, '@claude_state')
+}
+
+export type Snapshot = {
+  ts: number
+  lines: string[]
+  rate_limits?: Record<string, { used_percentage?: number; resets_at?: number }> | null
+  context_window?: { used_percentage?: number; context_window_size?: number } | null
+  cost?: { total_cost_usd?: number } | null
+}
+
+const SNAPSHOT_STALE_S = 120
+const tokens = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}k`)
+
+export function formatUsage(snap: Snapshot | null, now = Date.now() / 1000): string {
+  if (!snap) return 'no statusline snapshot for this session yet; it writes one every 30 s while the session runs'
+  const age = Math.max(0, Math.round(now - snap.ts))
+  const out = [`**usage** (${age < SNAPSHOT_STALE_S ? `${age}s ago` : `stale: ${Math.round(age / 60)} min old`})`, '```', ...snap.lines, '```']
+  const extra: string[] = []
+  const cw = snap.context_window
+  if (cw?.used_percentage != null) extra.push(`context ${cw.used_percentage}%${cw.context_window_size ? ` of ${tokens(cw.context_window_size)}` : ''}`)
+  if (snap.cost?.total_cost_usd != null) extra.push(`session $${snap.cost.total_cost_usd.toFixed(2)}`)
+  for (const [w, label] of [['five_hour', '5h'], ['seven_day', '7d']] as const) {
+    const r = snap.rate_limits?.[w]
+    if (r?.used_percentage != null) extra.push(`${label} ${Math.round(r.used_percentage)}%`)
+  }
+  if (extra.length) out.push(extra.join(' · '))
+  return out.join('\n')
+}
+
+function paneOption(pane: string, name: string): string {
+  const r = spawnSync('tmux', ['show-option', '-pqv', '-t', pane, name], { encoding: 'utf8', timeout: 5_000 })
   return r.status === 0 ? r.stdout.trim() : ''
+}
+
+function readSnapshot(pane: string): Snapshot | null {
+  const id = paneOption(pane, '@claude_session_id')
+  if (!/^[\w-]+$/.test(id)) return null
+  try {
+    return JSON.parse(readFileSync(join(tmpdir(), 'claude-statusline', `snapshot-${id}.json`), 'utf8')) as Snapshot
+  } catch {
+    return null
+  }
 }
 
 function typeLine(pane: string, line: string): boolean {
@@ -64,6 +111,7 @@ export function runThreadCommand(
   const pane = paneForSession(sess.sessionId)
   if (!pane) return 'no running claude for this thread; DM `list` to see what is up'
   if (cmd.kind === 'restart') return restartSessions(sess.label, cmd.force)
+  if (cmd.kind === 'usage') return formatUsage(readSnapshot(pane))
   const state = paneState(pane)
   if (state === 'ask') return 'a question is waiting: answer it first (number or text), then send the command again'
   if (state === 'ready') return typeLine(pane, cmd.line) ? `\`${cmd.line}\` sent` : `\`${cmd.line}\`: typing into the pane failed`

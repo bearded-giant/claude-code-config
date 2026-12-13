@@ -428,3 +428,22 @@ test('syncPaneState writes full agy pane metadata and deduplicates unchanged tic
     } catch (e) {}
   }
 });
+
+test('writeSnapshot leaves plain lines and the raw numbers for discord /usage', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { writeSnapshot } = require('./statusline.js');
+  const id = `test-snap-${process.pid}`;
+  const file = path.join(os.tmpdir(), 'claude-statusline', `snapshot-${id}.json`);
+  try {
+    writeSnapshot(id, { rate_limits: { five_hour: { used_percentage: 12 } }, cost: { total_cost_usd: 1.5 } }, ['\x1b[31m5h 12%\x1b[0m', '', 'line2']);
+    const snap = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepStrictEqual(snap.lines, ['5h 12%', 'line2']);
+    assert.strictEqual(snap.rate_limits.five_hour.used_percentage, 12);
+    assert.strictEqual(snap.cost.total_cost_usd, 1.5);
+    assert.ok(Math.abs(snap.ts - Date.now() / 1000) < 5);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});

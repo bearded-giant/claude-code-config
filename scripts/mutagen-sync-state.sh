@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Laptop <-> devbox mutagen sessions for the state dirs that are not git repos:
-# claude transcripts and the Obsidian vault. Idempotent.
+# claude transcripts, the Obsidian vault, and the claude.ai usage cache (mac-only fetch,
+# mirrored one way so the devbox statusline and discord /usage show it). Idempotent.
 #
 # Usage:
 #   scripts/mutagen-sync-state.sh                # host $VPS_HOST, default devbox
@@ -12,17 +13,19 @@ VPS_HOST="${VPS_HOST:-devbox}"
 REMOTE_HOME="/Users/bryan"
 RECREATE="${1:-}"
 
-# name|local|remote|comma-separated ignores
+# name|local|remote|comma-separated ignores|sync mode (default two-way-resolved)
 SESSIONS=(
   "claude-projects|$HOME/.claude/projects|$REMOTE_HOME/.claude/projects|"
   "vault|$HOME/Recharge-Notes|$REMOTE_HOME/Recharge-Notes|.git/,.obsidian/workspace*"
+  "usage-cache|$HOME/.cache/claude-usage|$REMOTE_HOME/.cache/claude-usage|.lock,*.tmp|one-way-replica"
 )
 
 mutagen daemon start >/dev/null 2>&1 || true
-ssh "$VPS_HOST" "mkdir -p $REMOTE_HOME/.claude/projects $REMOTE_HOME/Recharge-Notes"
+mkdir -p "$HOME/.cache/claude-usage"
+ssh "$VPS_HOST" "mkdir -p $REMOTE_HOME/.claude/projects $REMOTE_HOME/Recharge-Notes $REMOTE_HOME/.cache/claude-usage"
 
 for spec in "${SESSIONS[@]}"; do
-  IFS='|' read -r name src dst ignores <<<"$spec"
+  IFS='|' read -r name src dst ignores mode <<<"$spec"
   if mutagen sync list "$name" >/dev/null 2>&1; then
     if [ "$RECREATE" = "--recreate" ]; then
       echo "==> terminating '$name'"
@@ -35,9 +38,10 @@ for spec in "${SESSIONS[@]}"; do
   flags=()
   IFS=',' read -ra pats <<<"$ignores"
   for p in "${pats[@]}"; do [ -n "$p" ] && flags+=(--ignore="$p"); done
-  echo "==> creating '$name': $src <-> $VPS_HOST:$dst"
+  arrow="<->"; [ "${mode:-}" = one-way-replica ] && arrow="->"
+  echo "==> creating '$name': $src $arrow $VPS_HOST:$dst"
   mutagen sync create --name="$name" \
-    --sync-mode=two-way-resolved \
+    --sync-mode="${mode:-two-way-resolved}" \
     --symlink-mode=posix-raw \
     ${flags[@]+"${flags[@]}"} \
     "$src" "$VPS_HOST:$dst"
