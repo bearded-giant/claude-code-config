@@ -3,6 +3,7 @@ import io
 import json
 import subprocess
 import tempfile
+from types import SimpleNamespace
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -98,3 +99,88 @@ def test_report_prints_once_and_hides_current():
         text = buf.getvalue()
         assert "x: pulled a..b" in text and "y:" not in text
         assert text.count("repo autopull") == 1
+
+
+def isolate(tmp):
+    tmp = Path(tmp)
+    vars(mod).update(
+        STATE=tmp / "state",
+        STAMP=tmp / "state/s",
+        RESULTS=tmp / "state/r.json",
+        LOG=tmp / "state/log",
+        LOCK=tmp / "state/lock",
+        ensure_timer=lambda: None,
+    )
+
+
+def test_worker_keeps_unreported_results_across_runs():
+    with tempfile.TemporaryDirectory() as tmp:
+        isolate(tmp)
+        local = setup(tmp)
+        (local / "a").write_text("edit")
+        mod.REPOS = [local]
+        mod.worker()
+        mod.worker()
+        rows = json.loads(mod.RESULTS.read_text())["results"]
+        assert len(rows) == 2 and all("dirty" in r["detail"] for r in rows)
+
+
+def test_worker_exits_when_another_run_holds_the_lock():
+    import fcntl
+
+    with tempfile.TemporaryDirectory() as tmp:
+        isolate(tmp)
+        local = setup(tmp)
+        mod.REPOS = [local]
+        mod.STATE.mkdir()
+        with open(mod.LOCK, "w", encoding="utf-8") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            mod.worker()
+        assert not (local / "b").exists()
+        mod.worker()
+        assert (local / "b").exists()
+
+
+def fresh_module():
+    sp = importlib.util.spec_from_file_location("ra_fresh", Path(__file__).with_name("repo_autopull.py"))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def test_systemd_timer_written_once():
+    with tempfile.TemporaryDirectory() as tmp:
+        m = fresh_module()
+        calls = []
+        vars(m).update(
+            SYSTEMD_DIR=Path(tmp) / "units",
+            platform=SimpleNamespace(system=lambda: "Linux"),
+            shutil=SimpleNamespace(which=lambda n: "/bin/" + n),
+            subprocess=SimpleNamespace(run=lambda a, **k: calls.append(a)),
+        )
+        m.ensure_timer()
+        m.ensure_timer()
+        timer = (m.SYSTEMD_DIR / "repo-autopull.timer").read_text()
+        service = (m.SYSTEMD_DIR / "repo-autopull.service").read_text()
+        assert "OnUnitActiveSec=10min" in timer
+        assert "repo_autopull.py --run" in service
+        assert sum(1 for c in calls if "enable" in c) == 1
+
+
+def test_launchd_plist_is_valid_and_written_once():
+    import plistlib
+
+    with tempfile.TemporaryDirectory() as tmp:
+        m = fresh_module()
+        calls = []
+        vars(m).update(
+            LAUNCHD_DIR=Path(tmp) / "agents",
+            platform=SimpleNamespace(system=lambda: "Darwin"),
+            subprocess=SimpleNamespace(run=lambda a, **k: calls.append(a)),
+        )
+        m.ensure_timer()
+        m.ensure_timer()
+        plist = plistlib.loads((m.LAUNCHD_DIR / f"{m.LAUNCHD_ID}.plist").read_bytes())
+        assert plist["StartInterval"] == 600
+        assert plist["ProgramArguments"][-1] == "--run"
+        assert len(calls) == 1 and calls[0][:2] == ["launchctl", "bootstrap"]

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
+import fcntl
 import json
 import os
+import platform
+import shutil
 import subprocess
 import sys
 import time
@@ -17,7 +20,13 @@ STATE = HOME / ".claude/state"
 STAMP = STATE / "repo_autopull.stamp"
 RESULTS = STATE / "repo_autopull.json"
 LOG = STATE / "repo_autopull.log"
+LOCK = STATE / "repo_autopull.lock"
 INTERVAL_S = 600
+KEEP = 20
+LABEL = "repo-autopull"
+SYSTEMD_DIR = HOME / ".config/systemd/user"
+LAUNCHD_DIR = HOME / "Library/LaunchAgents"
+LAUNCHD_ID = f"com.beardedgiant.{LABEL}"
 GIT_ENV = {
     "GIT_TERMINAL_PROMPT": "0",
     "GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=10",
@@ -80,24 +89,89 @@ def pull(repo):
     return {"repo": name, "action": "pulled", "detail": f"{before}..{after} ({behind} commits)"}
 
 
+def unreported():
+    try:
+        return json.loads(RESULTS.read_text()).get("results", [])
+    except (OSError, ValueError):
+        return []
+
+
 def worker():
-    results = []
-    for repo in REPOS:
-        try:
-            r = pull(repo)
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            r = {"repo": repo.name, "action": "fail", "detail": str(e)[:200]}
-        if r:
-            results.append(r)
     STATE.mkdir(parents=True, exist_ok=True)
-    tmp = RESULTS.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"ts": time.time(), "results": results}))
-    tmp.replace(RESULTS)
-    stamp = time.strftime("%F %T")
-    with open(LOG, "a", encoding="utf-8") as log:
-        for r in results:
-            if r["action"] != "current":
-                log.write(f"{stamp} {r['repo']}: {r['action']} {r['detail']}\n")
+    with open(LOCK, "w", encoding="utf-8") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return
+        STAMP.touch()
+        results = []
+        for repo in REPOS:
+            try:
+                r = pull(repo)
+            except Exception as e:  # pylint: disable=broad-exception-caught
+                r = {"repo": repo.name, "action": "fail", "detail": str(e)[:200]}
+            if r and r["action"] != "current":
+                results.append(r)
+        if results:
+            merged = (unreported() + results)[-KEEP:]
+            tmp = RESULTS.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"ts": time.time(), "results": merged}))
+            tmp.replace(RESULTS)
+            stamp = time.strftime("%F %T")
+            with open(LOG, "a", encoding="utf-8") as log:
+                for r in results:
+                    log.write(f"{stamp} {r['repo']}: {r['action']} {r['detail']}\n")
+    try:
+        ensure_timer()
+    except Exception:  # pylint: disable=broad-exception-caught
+        pass
+
+
+def run_cmd():
+    return [sys.executable, str(Path(__file__).resolve()), "--run"]
+
+
+def ensure_timer():
+    if platform.system() == "Darwin":
+        plist = LAUNCHD_DIR / f"{LAUNCHD_ID}.plist"
+        if plist.exists():
+            return
+        args = "".join(f"<string>{a}</string>" for a in run_cmd())
+        LAUNCHD_DIR.mkdir(parents=True, exist_ok=True)
+        plist.write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            f'<plist version="1.0"><dict><key>Label</key><string>{LAUNCHD_ID}</string>'
+            f"<key>ProgramArguments</key><array>{args}</array>"
+            f"<key>StartInterval</key><integer>{INTERVAL_S}</integer>"
+            f"<key>StandardOutPath</key><string>{LOG}</string>"
+            f"<key>StandardErrorPath</key><string>{LOG}</string>"
+            "</dict></plist>\n"
+        )
+        subprocess.run(
+            ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(plist)],
+            capture_output=True,
+            check=False,
+        )
+        return
+    if not shutil.which("systemctl"):
+        return
+    timer = SYSTEMD_DIR / f"{LABEL}.timer"
+    if timer.exists():
+        return
+    SYSTEMD_DIR.mkdir(parents=True, exist_ok=True)
+    (SYSTEMD_DIR / f"{LABEL}.service").write_text(
+        "[Unit]\nDescription=fast-forward own repos\n\n[Service]\nType=oneshot\n"
+        f"ExecStart={' '.join(run_cmd())}\n"
+    )
+    timer.write_text(
+        "[Unit]\nDescription=fast-forward own repos\n\n[Timer]\n"
+        f"OnBootSec=2min\nOnUnitActiveSec={INTERVAL_S // 60}min\n\n"
+        "[Install]\nWantedBy=timers.target\n"
+    )
+    for args in (["daemon-reload"], ["enable", "--now", f"{LABEL}.timer"]):
+        subprocess.run(["systemctl", "--user", *args], capture_output=True, check=False)
 
 
 def report():
@@ -131,7 +205,7 @@ def main():
         STAMP.touch()
         with open(LOG, "a", encoding="utf-8") as log:
             subprocess.Popen(  # pylint: disable=consider-using-with
-                [sys.executable, str(Path(__file__).resolve()), "--run"],
+                run_cmd(),
                 cwd=str(HOME),
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,
