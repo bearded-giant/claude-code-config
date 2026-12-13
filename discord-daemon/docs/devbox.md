@@ -75,7 +75,7 @@ The relpath is relative to the bridged home, so `start dev/python/cc-wt/master -
 
 A new session posts `session <label> online` in its thread within a few seconds. Reply in the thread to talk to it; the thread link is `https://discord.com/channels/<guild id>/<thread id>`, or open the sessions channel and use the Threads view.
 
-When the session asks a question (AskUserQuestion), the question and its numbered options also land in the thread. Reply with a number to pick that option, or with any other text to answer in your own words; the daemon types it into the waiting dialog and marks your reply with ✅. That works for one single-select question; several questions or multi-select still need tmux (`cvps`). A reply after you already answered in tmux goes to the session as an ordinary message. Set `"ackReaction": "👀"` in `access.json` to see every thread message the daemon hands to a session.
+When the session asks a question (AskUserQuestion), the question and its numbered options also land in the thread. Reply with a number to pick that option, or with any other text to answer in your own words; the daemon types it into the waiting dialog and marks your reply with ✅. That works for one single-select question; several questions or multi-select still need tmux (`cvps`). A reply after you already answered in tmux goes to the session as an ordinary message. Set `"ackReaction": "👀"` in `access.json` to see every thread message the daemon hands to a session; a server's custom emoji goes in as `name:id` (`"bg:<emoji id>"`), with the id from the server's emoji list.
 
 ## Moving a session between machines
 
