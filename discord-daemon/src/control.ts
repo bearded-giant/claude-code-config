@@ -91,11 +91,12 @@ export async function handleControlDM(input: string, userId: string, bot: Discor
 
 type Sess = ReturnType<typeof registry.list>[number]
 
-export const shortId = (id: string) => id.slice(0, 8)
+// ids are cwd-<cwd hash>-<random>: sessions in one directory differ only in the tail
+export const shortId = (id: string) => id.slice(-8)
 
 // labels repeat (one per lift of the same repo), so a label only resolves to its single active session
 export function pickSession(sessions: Sess[], key: string): Sess | string {
-  const byId = sessions.filter(s => s.sessionId === key || (key.length >= 4 && s.sessionId.startsWith(key)))
+  const byId = sessions.filter(s => s.sessionId === key || (key.length >= 4 && (s.sessionId.startsWith(key) || shortId(s.sessionId).startsWith(key))))
   if (byId.length === 1) return byId[0]!
   const byLabel = sessions.filter(s => s.label === key)
   const active = byLabel.filter(s => s.state === 'active')

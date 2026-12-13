@@ -64,7 +64,7 @@ DM the bot. Sessions never read DMs; DMs are control only.
 |---|---|
 | `start [relpath] [--acct team\|ent] [--effort low..max] [--model opus\|sonnet\|fable]` | spawn `dclaude` in a tmux session at `$BRIDGE/<relpath>` (`mkdir -p` if missing); no path: `sandbox/`, a throwaway directory outside any repo |
 | `projects` | repos and worktrees under `dev/` on the box, to depth 3; paste one back into `start` |
-| `list` | sessions with a short id, cwd, heartbeat age. Labels repeat when a repo is lifted more than once: a label resolves to its one active session, and anything ambiguous asks for the id (or any unique prefix of at least 4 characters) |
+| `list` | sessions with a short id, cwd, heartbeat age. Labels repeat when a repo is lifted more than once: a label resolves to its one active session, and anything ambiguous asks for the id `list` shows (or at least its first 4 characters) |
 | `status <label\|id>` | one session in detail |
 | `send <label> <text>` | message that session without opening its thread; the text also shows in the thread |
 | `tail <label> [n]` | last n inbox events |

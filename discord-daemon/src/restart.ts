@@ -151,7 +151,7 @@ export function planRestart(filter: string): Target[] {
         return { ...base, skip: (err as Error).message }
       }
     })
-    .filter(t => filter === 'all' || t.label === filter || t.pane.session === filter || (filter.length >= 4 && !!t.sessionId?.startsWith(filter)))
+    .filter(t => filter === 'all' || t.label === filter || t.pane.session === filter || (filter.length >= 4 && !!t.sessionId && (t.sessionId.startsWith(filter) || t.sessionId.slice(-8).startsWith(filter))))
 }
 
 function respawn(t: Target): string {

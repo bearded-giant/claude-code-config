@@ -86,19 +86,24 @@ describe('send', () => {
 describe('pickSession', () => {
   const mk = (sessionId: string, label: string, state: 'active' | 'dormant') =>
     ({ sessionId, label, state, cwd: '/x', pid: 1, threadId: 't', registeredAt: 0, lastHeartbeat: 0 })
-  const old = mk('aaaa1111-old', 'claude-code-config', 'dormant')
-  const live = mk('bbbb2222-live', 'claude-code-config', 'active')
+  const old = mk('cwd-d285cc80-aaaa1111', 'claude-code-config', 'dormant')
+  const live = mk('cwd-d285cc80-bbbb2222', 'claude-code-config', 'active')
 
   test('shared label resolves to the one active session', () => {
     expect(pickSession([old, live], 'claude-code-config')).toBe(live)
   })
 
-  test('id prefix picks the dormant one explicitly', () => {
+  test('short id (the random tail) picks the dormant one explicitly', () => {
     expect(pickSession([old, live], 'aaaa1111')).toBe(old)
+    expect(pickSession([old, live], 'aaaa')).toBe(old)
+  })
+
+  test('the shared cwd prefix is ambiguous, not a match', () => {
+    expect(pickSession([old, live], 'cwd-d285cc80')).toContain('matches 2 sessions')
   })
 
   test('two active sessions under one label refuse and list ids', () => {
-    const live2 = mk('cccc3333-live', 'claude-code-config', 'active')
+    const live2 = mk('cwd-d285cc80-cccc3333', 'claude-code-config', 'active')
     const r = pickSession([old, live, live2], 'claude-code-config')
     expect(typeof r).toBe('string')
     expect(r as string).toContain('`bbbb2222`')
@@ -107,7 +112,7 @@ describe('pickSession', () => {
   })
 
   test('only dormant duplicates still refuse', () => {
-    const old2 = mk('dddd4444-old', 'claude-code-config', 'dormant')
+    const old2 = mk('cwd-d285cc80-dddd4444', 'claude-code-config', 'dormant')
     expect(pickSession([old, old2], 'claude-code-config')).toContain('matches 2 sessions')
   })
 
