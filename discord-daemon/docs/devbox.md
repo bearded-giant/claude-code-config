@@ -64,12 +64,12 @@ DM the bot. Sessions never read DMs; DMs are control only.
 |---|---|
 | `start [relpath] [--acct team\|ent] [--effort low..max] [--model opus\|sonnet\|fable]` | spawn `dclaude` in a tmux session at `$BRIDGE/<relpath>` (`mkdir -p` if missing); no path: `sandbox/`, a throwaway directory outside any repo |
 | `projects` | repos and worktrees under `dev/` on the box, to depth 3; paste one back into `start` |
-| `list` | sessions, cwd, heartbeat age |
-| `status <label>` | one session in detail |
+| `list` | sessions with a short id, cwd, heartbeat age. Labels repeat when a repo is lifted more than once: a label resolves to its one active session, and anything ambiguous asks for the id (or any unique prefix of at least 4 characters) |
+| `status <label\|id>` | one session in detail |
 | `send <label> <text>` | message that session without opening its thread; the text also shows in the thread |
 | `tail <label> [n]` | last n inbox events |
-| `kill <label>` | hard-remove the registry entry and archive the thread |
-| `restart <label>\|all [--force] [--dry-run]` | relaunch claude in its tmux pane on the same transcript, `--acct`/`--effort`/`--model` and Discord thread; a pane mid-turn, waiting on a question, or running a background shell restarts once idle unless `--force`. `remote-control` is skipped: it asks to enable and pick a spawn mode on every start, so restart it by hand; a relaunch that fails leaves a shell with the error in the pane |
+| `kill <label\|id>` | hard-remove the registry entry and archive the thread |
+| `restart <label\|id>\|all [--force] [--dry-run]` | relaunch claude in its tmux pane on the same transcript, `--acct`/`--effort`/`--model` and Discord thread; a pane mid-turn, waiting on a question, or running a background shell restarts once idle unless `--force`. `remote-control` is skipped: it asks to enable and pick a spawn mode on every start, so restart it by hand; a relaunch that fails leaves a shell with the error in the pane |
 
 The relpath is relative to the bridged home, so `start dev/python/cc-wt/master --acct ent` starts the monolith session. The tmux session and the Discord thread take the directory's name (worktree dirs: `<base>-wt-<branch>`), the same name `cvps` uses, so `cvps` from that directory on the laptop attaches to the session the phone started. `start` into a directory whose tmux session already exists reports the clash and creates nothing. `start` has no resume; a phone-started session is always fresh.
 

@@ -12,7 +12,7 @@ const PANE_FORMAT = ['#{pane_id}', '#{pane_pid}', '#{session_name}', '#{@claude_
 
 type Proc = { pid: number; ppid: number; comm: string; state: string; argv: string[]; env: Record<string, string>; cwd: string }
 type Pane = { id: string; pid: number; session: string; state: string; transcriptId: string }
-export type Target = { pane: Pane; label: string; cwd: string; cmd?: string; busy: string | null; skip?: string }
+export type Target = { pane: Pane; label: string; cwd: string; cmd?: string; busy: string | null; skip?: string; sessionId?: string }
 
 export function keptFlags(argv: string[]): string[] {
   const out: string[] = []
@@ -132,7 +132,7 @@ export function planRestart(filter: string): Target[] {
       const reg = active.find(s => proc(s.pid)?.ppid === claude.pid)
       const ownLabel = reg?.label ?? claude.env.CLAUDE_SESSION_LABEL
       const label = ownLabel ?? pane.session
-      const base = { pane, label, cwd: claude.cwd, busy: busyReason(pane.state, children(claude.pid)) }
+      const base = { pane, label, cwd: claude.cwd, busy: busyReason(pane.state, children(claude.pid)), sessionId: reg?.sessionId }
       if (claude.argv[1] === 'remote-control') return { ...base, skip: 'remote-control asks to enable and pick a spawn mode on start; restart it by hand' }
       if (!claude.argv.includes('server:discord')) return { ...base, skip: 'not started by dclaude' }
       // mutagen syncs transcripts both ways, so the newest one in a cwd can be the laptop's: only the pane stamp is trusted
@@ -151,7 +151,7 @@ export function planRestart(filter: string): Target[] {
         return { ...base, skip: (err as Error).message }
       }
     })
-    .filter(t => filter === 'all' || t.label === filter || t.pane.session === filter)
+    .filter(t => filter === 'all' || t.label === filter || t.pane.session === filter || (filter.length >= 4 && !!t.sessionId?.startsWith(filter)))
 }
 
 function respawn(t: Target): string {
@@ -184,7 +184,7 @@ function enqueue(t: Target): void {
   timer ??= setInterval(drainQueue, RETRY_MS)
 }
 
-export const RESTART_USAGE = '`restart <label>|all [--force] [--dry-run]` — relaunch claude sessions in their tmux panes on the same transcript, flags and thread; busy ones wait until idle unless `--force`'
+export const RESTART_USAGE = '`restart <label|id>|all [--force] [--dry-run]` — relaunch claude sessions in their tmux panes on the same transcript, flags and thread; busy ones wait until idle unless `--force`'
 
 export function restartSessions(target: string, force = false, dryRun = false): string {
   if (!existsSync('/proc/self/stat')) return 'restart reads /proc: Linux hosts only'

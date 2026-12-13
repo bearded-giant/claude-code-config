@@ -5,7 +5,7 @@ import { join } from 'path'
 
 const stateDir = mkdtempSync(join(tmpdir(), 'control-test-state-'))
 process.env.DISCORD_STATE_DIR = stateDir
-const { handleControlDM, listProjectPaths, parseStartArgs, sessionNameFor } = await import('./control.ts')
+const { handleControlDM, listProjectPaths, parseStartArgs, pickSession, sessionNameFor } = await import('./control.ts')
 const { registry } = await import('./registry.ts')
 afterAll(() => rmSync(stateDir, { recursive: true, force: true }))
 
@@ -54,7 +54,7 @@ describe('list', () => {
     registry.register({ sessionId: 's1', label: 'bryan_grimes_x', cwd: '/home/bryan_grimes_x', pid: 1, threadId: 't1' })
     registry.markDormant('s1')
     const out = await handleControlDM('list', 'u', null as never)
-    expect(out).toContain('• `bryan_grimes_x` _(dormant)_ — `/home/bryan_grimes_x` — up ')
+    expect(out).toContain('• `bryan_grimes_x` _(dormant)_ `s1` — `/home/bryan_grimes_x` — up ')
     registry.delete('s1')
   })
 })
@@ -80,5 +80,39 @@ describe('send', () => {
     expect(await handleControlDM('send kai', 'u1', bot as never)).toContain('usage:')
     expect(posted).toEqual([])
     registry.delete('s3')
+  })
+})
+
+describe('pickSession', () => {
+  const mk = (sessionId: string, label: string, state: 'active' | 'dormant') =>
+    ({ sessionId, label, state, cwd: '/x', pid: 1, threadId: 't', registeredAt: 0, lastHeartbeat: 0 })
+  const old = mk('aaaa1111-old', 'claude-code-config', 'dormant')
+  const live = mk('bbbb2222-live', 'claude-code-config', 'active')
+
+  test('shared label resolves to the one active session', () => {
+    expect(pickSession([old, live], 'claude-code-config')).toBe(live)
+  })
+
+  test('id prefix picks the dormant one explicitly', () => {
+    expect(pickSession([old, live], 'aaaa1111')).toBe(old)
+  })
+
+  test('two active sessions under one label refuse and list ids', () => {
+    const live2 = mk('cccc3333-live', 'claude-code-config', 'active')
+    const r = pickSession([old, live, live2], 'claude-code-config')
+    expect(typeof r).toBe('string')
+    expect(r as string).toContain('`bbbb2222`')
+    expect(r as string).toContain('`cccc3333`')
+    expect(r as string).not.toContain('aaaa1111')
+  })
+
+  test('only dormant duplicates still refuse', () => {
+    const old2 = mk('dddd4444-old', 'claude-code-config', 'dormant')
+    expect(pickSession([old, old2], 'claude-code-config')).toContain('matches 2 sessions')
+  })
+
+  test('unknown key and too-short prefix', () => {
+    expect(pickSession([old, live], 'nope')).toBe('no session matching `nope`')
+    expect(pickSession([old, live], 'aaa')).toBe('no session matching `aaa`')
   })
 })

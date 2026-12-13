@@ -34,16 +34,16 @@ export async function handleControlDM(input: string, userId: string, bot: Discor
       return formatList()
     case 'status': {
       const label = parts[1]
-      if (!label) return 'usage: `status <label>`'
+      if (!label) return 'usage: `status <label|id>`'
       const s = resolveSession(label)
-      if (!s) return `no session matching \`${label}\``
+      if (typeof s === 'string') return s
       return formatSession(s)
     }
     case 'kill': {
       const label = parts[1]
-      if (!label) return 'usage: `kill <label>` — hard-removes session from registry (drops thread mapping; future register creates a new thread).'
+      if (!label) return 'usage: `kill <label|id>` — hard-removes session from registry (drops thread mapping; future register creates a new thread).'
       const s = resolveSession(label)
-      if (!s) return `no session matching \`${label}\``
+      if (typeof s === 'string') return s
       registry.delete(s.sessionId)
       try { await bot.archiveSessionThread(s.threadId, `killed via DM`) } catch {}
       return `deleted \`${s.label}\` (${s.sessionId}) + archived thread`
@@ -53,7 +53,7 @@ export async function handleControlDM(input: string, userId: string, bot: Discor
       const text = input.match(/^\S+\s+\S+\s+([\s\S]+)$/)?.[1] ?? ''
       if (!label || !text) return 'usage: `send <label> <message...>` — message a session without opening its thread'
       const s = resolveSession(label)
-      if (!s) return `no session matching \`${label}\``
+      if (typeof s === 'string') return s
       try {
         const { ids } = await bot.sendToThread(s.threadId, text)
         // the gateway drops the bot's own posts, so the thread copy never reaches the session
@@ -68,7 +68,7 @@ export async function handleControlDM(input: string, userId: string, bot: Discor
       const n = parts[2] ? parseInt(parts[2], 10) : 10
       if (!label || !Number.isFinite(n) || n <= 0) return 'usage: `tail <label> [n]` — show recent inbox events for a session'
       const s = resolveSession(label)
-      if (!s) return `no session matching \`${label}\``
+      if (typeof s === 'string') return s
       const events = registry.recent(s.sessionId, n)
       if (events.length === 0) return `\`${s.label}\` has no recent inbox events`
       return `**${s.label} — last ${events.length}:**\n${events.map(formatEvent).join('\n')}`
@@ -89,18 +89,35 @@ export async function handleControlDM(input: string, userId: string, bot: Discor
   }
 }
 
-function resolveSession(label: string): ReturnType<typeof registry.list>[number] | null {
-  return registry.list().find(s => s.label === label || s.sessionId === label) ?? null
+type Sess = ReturnType<typeof registry.list>[number]
+
+export const shortId = (id: string) => id.slice(0, 8)
+
+// labels repeat (one per lift of the same repo), so a label only resolves to its single active session
+export function pickSession(sessions: Sess[], key: string): Sess | string {
+  const byId = sessions.filter(s => s.sessionId === key || (key.length >= 4 && s.sessionId.startsWith(key)))
+  if (byId.length === 1) return byId[0]!
+  const byLabel = sessions.filter(s => s.label === key)
+  const active = byLabel.filter(s => s.state === 'active')
+  if (active.length === 1) return active[0]!
+  const hits = byId.length > 1 ? byId : active.length > 1 ? active : byLabel
+  if (hits.length === 1) return hits[0]!
+  if (hits.length === 0) return `no session matching \`${key}\``
+  return `\`${key}\` matches ${hits.length} sessions; use the id:\n${hits.map(s => `• \`${shortId(s.sessionId)}\` ${s.label} (${s.state})`).join('\n')}`
+}
+
+function resolveSession(key: string): Sess | string {
+  return pickSession(registry.list(), key)
 }
 
 function helpText(): string {
   return [
     '**daemon commands:**',
     '`list` — show active sessions',
-    '`status <label>` — details for one session',
+    '`status <label|id>` — details for one session; a label shared by several sessions needs the id from `list`',
     '`send <label> <text>` — message a session; the text also shows in its thread',
     '`tail <label> [n]` — last N inbox events',
-    '`kill <label>` — unregister + archive thread',
+    '`kill <label|id>` — unregister + archive thread',
     `\`projects\` — repos and worktrees under \`${relFromRoot(PROJECTS_ROOT)}\``,
     `\`start [relpath] [--acct team|ent] [--effort ${START_FLAGS.effort!.join('|')}] [--model ${START_FLAGS.model!.join('|')}]\` — spawn a dclaude session in \`${HOME_ROOT}/<relpath>\` (mkdir -p if missing; no relpath: \`${relFromRoot(DEFAULT_SANDBOX)}\`)`,
     RESTART_USAGE,
@@ -222,7 +239,7 @@ function formatList(): string {
     const age = humanAge(Date.now() - s.registeredAt)
     const heartbeatAge = humanAge(Date.now() - s.lastHeartbeat)
     const tag = s.state === 'dormant' ? ' _(dormant)_' : ''
-    return `• \`${s.label}\`${tag} — \`${s.cwd}\` — up ${age}, hb ${heartbeatAge} ago`
+    return `• \`${s.label}\`${tag} \`${shortId(s.sessionId)}\` — \`${s.cwd}\` — up ${age}, hb ${heartbeatAge} ago`
   })
   return `**${sessions.length} session(s):**\n${rows.join('\n')}`
 }
