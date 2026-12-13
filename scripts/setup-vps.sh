@@ -277,8 +277,7 @@ if [ ! -f "$HOME/.tmux.conf" ]; then
 unbind C-a
 set -g prefix C-b
 bind C-b send-prefix
-set -g status-bg colour52
-set -g status-fg white
+set -g status-style "bg=colour52,fg=white"
 set -g status-left "#[bg=colour88,fg=white,bold] DEVBOX #[default] "
 set -g mouse on
 set -g history-limit 50000
