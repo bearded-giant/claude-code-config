@@ -72,7 +72,7 @@ splunk dashboard https://<tenant>.splunkcloud.com/en-US/app/search/<id>
 
 The links close the output, one per line, after `safe to exit`. Omit the block when the session created none.
 
-On the devbox (`DISCORD_DAEMON_TOKEN` set) with a handoff written, the handoff's `## Paste prompt` follows `safe to exit` (before the links) as a fenced block, verbatim. The user may be on Discord with no vault in reach: `/clear` in the thread, then pasting that block, starts the next session there.
+On the devbox (`DISCORD_DAEMON_TOKEN` set) with a handoff written, the handoff's `## Paste prompt` follows `safe to exit` (before the links) as a fenced block, verbatim. The user may be on Discord with no vault in reach: `!clear` in the thread, then pasting that block, starts the next session there.
 
 `safe to exit: yes` requires all of these:
 - no uncommitted or unpushed work the user hasn't waived

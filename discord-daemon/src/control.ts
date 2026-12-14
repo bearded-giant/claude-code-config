@@ -125,7 +125,7 @@ function helpText(): string {
     '`help` — this',
     '',
     'For interactive chat with a session, post in its thread (not here).',
-    'In a thread, `/restart [--force]` relaunches that session, and any other `/command args` (or `!command args`) is typed into it as a slash command: `/wrap`, `/compact`, skills. Busy sessions get it when the turn ends; `/usage` posts the session\'s statusline; `/exit` stays tmux-only.',
+    'In a thread, `!restart [--force]` relaunches that session, and any other `!command args` is typed into it as a slash command: `!wrap`, `!compact`, `!clear`, skills. `/` works too, but Discord\'s own command picker grabs some names. Busy sessions get it when the turn ends; `!usage` posts the session\'s statusline; `!exit` stays tmux-only.',
   ].join('\n')
 }
 
