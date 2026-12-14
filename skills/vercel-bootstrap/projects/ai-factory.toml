@@ -1,0 +1,22 @@
+# ai-platform software factory (apps/factory in RechargePayments/ai-platform); GitHub Actions deploys production on a
+# factory-v tag, so no gitlab key and no preview token: the factory never runs on a preview. The deploy token is
+# minted with `vbs.py token ai-factory --vault secret/ai-tools/prod/ai-factory:vercel_token` and copied into the
+# GitHub secret VERCEL_TOKEN_FACTORY. The two AI Gateway keys were set on production through the REST API when they
+# were made, scoped to this project, and stay out of the env sync
+project = "ai-factory"
+framework = "hono"
+node = "24.x"
+root_directory = "apps/factory"
+# the tick holds a 300 s board lease, so the function has to end inside it
+function_timeout = 280
+domains = ["rc-ai-factory.vercel.app"]
+
+[vault]
+path = "secret/ai-tools/prod/ai-factory"
+generate = ["cron_secret"]
+bypass = "vercel_bypass"
+
+[[stores]]
+kind = "edge-config"
+name = "ai-platform-flags"
+environments = ["production"]
