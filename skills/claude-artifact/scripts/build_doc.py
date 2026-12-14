@@ -23,6 +23,8 @@ HUB_HEAD = '<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n<meta nam
 MERMAID = ('<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>\n'
            '<script>mermaid.initialize({ startOnLoad: true, '
            'theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default" });</script>\n')
+NOTE_META = '<meta name="artifact-kind" content="note">'
+NOTE_FLAG = "Private note · not for sharing"
 IMG_RE = re.compile(r"^!\[([^\]]*)\]\(([^)]+)\.png\)$", re.M)
 NUM_RE = re.compile(r"^([0-9]+|[A-Z])\.\s+(.*)$", re.S)
 
@@ -115,6 +117,9 @@ def build_html(note: Path, out: Path, args) -> None:
         page = re.sub(r'\s*<a class="companion"[^>]*>[^<]*</a>', "", page)
     if not args.eyebrow:
         page = re.sub(r'\s*<p class="eyebrow"></p>', "", page)
+    if args.note_page:
+        page = page.replace('<meta name="source-note"', f'{NOTE_META}\n<meta name="source-note"', 1)
+        page = page.replace('<p class="stamp">', f'<p class="stamp">{NOTE_FLAG}</p>\n      <p class="stamp">', 1)
     if args.hub:
         page = HUB_HEAD + page + (MERMAID if diagrams else "")
     out.write_text(page)
@@ -204,10 +209,14 @@ def main() -> None:
     ap.add_argument("--replace", nargs=2, action="append", default=[], metavar=("OLD", "NEW"),
                     help="artifact-only text swap, e.g. a dated line the note keeps")
     ap.add_argument("--hub", action="store_true", help="artifacts hub page: full document, font served by the hub, mermaid loader")
+    ap.add_argument("--note", dest="note_page", action="store_true",
+                    help="hub note for the user alone: artifact-kind meta and a visible not-for-sharing line")
     ap.add_argument("--docx", type=Path, help="also write a .docx with diagrams embedded")
     args = ap.parse_args()
     if not args.out and not args.docx:
         ap.error("give --out, --docx, or both")
+    if args.note_page and not args.hub:
+        ap.error("--note pages go to the hub only; add --hub")
     if bool(args.companion_url) != bool(args.companion_name):
         ap.error("--companion-url and --companion-name go together")
     if args.out:

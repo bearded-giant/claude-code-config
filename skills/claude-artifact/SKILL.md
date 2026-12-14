@@ -1,6 +1,6 @@
 ---
 name: claude-artifact
-description: Rules for team-shared claude.ai Artifacts (the `Artifact` tool) - system overviews, design theory, feature details, decision cases written for other engineers. Every artifact carries a visible `Rev N · timestamp` stamp and never reads like a changelog or exposes the operator's working process. Built from a vault note and linked back (artifact URL, rev, and claude.ai account in its frontmatter). Auto-fires when the user says "share this", "share with the team", "make it an artifact", "claude artifact", "artifact this", "artifact from note", "update the artifact", invokes /claude-artifact <note.md>, or before any Artifact publish of a document meant for other people. "publish" alone means the vault (`obsidian-note`), not this.
+description: Rules for team-shared claude.ai Artifacts (the `Artifact` tool) - system overviews, design theory, feature details, decision cases written for other engineers. Every artifact carries a visible `Rev N · timestamp` stamp and never reads like a changelog or exposes the operator's working process. Built from a vault note and linked back (artifact URL, rev, and claude.ai account in its frontmatter). Auto-fires when the user says "share this", "share with the team", "make it an artifact", "claude artifact", "artifact this", "artifact from note", "update the artifact", invokes /claude-artifact <note.md>, says "to the hub" or "hub note", or before any Artifact or hub publish of a page meant for other people. "publish" alone means the vault (`obsidian-note`), not this.
 ---
 <!-- caveman:compressed -->
 
@@ -15,7 +15,8 @@ Vault note = working source, for the user. Artifact = distilled team view, alway
 | "share", "for the team", "artifact" in a session | write or update the vault note, then `## From a note` on it |
 | `/claude-artifact <note.md>` | `## From a note` |
 | re-share a note whose frontmatter has `artifact:` | update that URL (read it first), never a new artifact |
-| "hub", "to the hub", `/claude-artifact <note.md> --hub` | `## Hub` only; never also claude.ai unless asked |
+| "hub", "to the hub", `/claude-artifact <note.md> --hub` | `## Hub`, document kind; never also claude.ai unless asked |
+| "hub note", "note to the hub", "my copy on the hub", `--hub --note` | `## Hub`, note kind |
 
 ## From a note
 
@@ -33,12 +34,21 @@ The note's `artifact_account` owns the artifact: only a session on that account 
 
 Opt-in side path, only when the user says hub; the claude.ai flow above stays the default. Hub = `~/dev/ai/artifact-publish` (GitHub `RechargePayments/ai-artifacts-hub`; Next.js app in `hub/`, Vercel project `artifacts-hub-next`, https://artifacts.beardedgiant.tools). Readers sign in with a rechargeapps.com Google account, and every artifact starts closed to everyone but the hub admins (the user) until shared in the hub UI (Share dialog). Any claude.ai account publishes.
 
-1. Read the whole note. N = `artifact_hub_rev` + 1, else 1. Name = last path segment of `artifact_hub:`, else the note stem lowercased. A republish of the same slug creates a new version; another note holding the slug means use `<stem>-<domain>` and say so.
-2. Distill per `## Content`, then `build_doc.py <note.md> --out <scratchpad>/<name>.html --rev N --hub [...]` per `## Build`: full document, Mackinac inlined, pinned mermaid loader. A hand-built page: full document, nothing from claude.ai's runtime (`window.claude`, `window.storage`); hub validation rejects those.
-3. From `~/dev/ai/artifact-publish`: `pnpm --filter art art publish <file.html> --title "<note title>" --slug <name> --label "Rev N" --json` prints `{id, slug, version, url}`. The CLI holds the user's hub login in `~/.config/art/tokens.json` (`ART_TOKEN_STORE=file` exported in the shell profile, so no keychain password prompt; `pnpm --filter art art whoami --json` shows it; `art login --hub https://artifacts.beardedgiant.tools` when it is missing, the user's step). `--slug` appends a version to the artifact holding it, else creates it; same content is unchanged, new content is a new version. `hooks/artifact_gate.py` does not see this call, so check the `Rev N` stamp yourself first. Fallback with no login: `cd hub && pnpm exec tsx scripts/import.ts <file.html> [slug]` with the production env (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `BLOB_READ_WRITE_TOKEN`, `ADMIN_EMAILS`, `HEADING_FONT_URL=fonts/heading.woff2`, `HUB_ORIGIN`, `AUTH_PROVIDER=none`, `DB_DRIVER=neon`, `BLOB_DRIVER=vercel`, `ORG_NAME=Recharge`), which writes as the owner directly.
-4. `note.py link <note.md> --hub --url <url> --rev N --log "<one line>"`: writes `artifact_hub:` + `artifact_hub_rev:`, logs `- rev N · <ts> · hub <url> · <log>`, claude.ai keys untouched.
-5. Share only when the user names people or says everyone: the hub UI Share dialog (rechargeapps.com addresses only), which is the user's step. Never everyone unasked.
-6. Report: URL, rev, and who it is shared with (from the hub UI).
+Two kinds, never mixed on one page:
+
+| Kind | Reader | Content | Slug | Filed in | Note keys |
+|---|---|---|---|---|---|
+| document (default) | whoever the user shares it with, often right after review | distilled per `## Content`; the gate lints it | `<name>` | project collection or root | `artifact_hub`, `artifact_hub_rev` |
+| note | the user alone | the vault note as written: names, dates, open threads, meeting prep, who to ask all stay; secrets, tokens, customer PII still out | `<name>-note` | `notes` collection | `artifact_hub_note`, `artifact_hub_note_rev` |
+
+Kind = note only when the user says note; anything else is a document. A note page is never shared and never suggested for sharing. Asked to share one: build a document from the same vault note under its own slug; the note page stays private.
+
+1. Read the whole note. Pick the kind. N = that kind's rev key + 1, else 1. Name = last path segment of `artifact_hub:`, else the note stem lowercased; a note page appends `-note`. A republish of the same slug creates a new version; another note holding the slug means use `<stem>-<domain>` and say so.
+2. Build. Document: distill per `## Content`, then `build_doc.py <note.md> --out <scratchpad>/<name>.html --rev N --hub [...]` per `## Build`. Note: `build_doc.py ... --hub --note`, which adds `<meta name="artifact-kind" content="note">` and a visible `Private note · not for sharing` line above the stamp. HTML note: copy, drop the metadata comment, add the stamp; a note page also gets that meta in `<head>` and that line under the `<h1>`. Every page is a full document with nothing from claude.ai's runtime (`window.claude`, `window.storage`); hub validation rejects those.
+3. From `~/dev/ai/artifact-publish`: `pnpm --filter art art publish <absolute path> --title "<note title>" --slug <name> --label "Rev N" [--collection <notes id>] --json` prints `{id, slug, version, url}`. Notes id: `art collections --json`, the one named `notes`; none yet: `art collection add notes --json` once. The CLI holds the user's hub login in `~/.config/art/tokens.json` (`ART_TOKEN_STORE=file` exported in the shell profile, so no keychain password prompt; `pnpm --filter art art whoami --json` shows it; `art login --hub https://artifacts.beardedgiant.tools` when it is missing, the user's step). `--slug` appends a version to the artifact holding it, else creates it; same content is unchanged, new content is a new version. Fallback with no login: `cd hub && pnpm exec tsx scripts/import.ts <absolute path> [slug]` with the production env (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `BLOB_READ_WRITE_TOKEN`, `ADMIN_EMAILS`, `HEADING_FONT_URL=fonts/heading.woff2`, `HUB_ORIGIN`, `AUTH_PROVIDER=none`, `DB_DRIVER=neon`, `BLOB_DRIVER=vercel`, `ORG_NAME=Recharge`), which writes as the owner directly. `hooks/artifact_gate.py` reads the page on `art publish`, `art import`, `import.ts`, and the hub MCP publish and import calls: a document without the stamp, with history headings, or with audience steering is blocked; a note page without its visible line is blocked. Never mark a page a note to get past it.
+4. `note.py link <note.md> --hub --url <url> --rev N --log "<one line>"` (note page: `--hub-note`): writes that kind's keys, logs `- rev N · <ts> · hub <url> · <log>` (`hub note <url>`), other keys untouched.
+5. Share: documents only, only when the user names people or says everyone, through the hub UI Share dialog (rechargeapps.com addresses only), which is the user's step. Never everyone unasked.
+6. Report: URL, kind, rev, and for a document who it is shared with (from the hub UI).
 
 ## Build
 
@@ -62,13 +72,14 @@ Opt-in side path, only when the user says hub; the claude.ai flow above stays th
 
 ## Content
 
-Audience: engineers and leads reading a principal engineer's account of a system. State the current design as fact.
+Audience: engineers and leads reading a principal engineer's account of a system, and any person the page names. State the current design as fact. Applies to claude.ai artifacts and hub documents; hub notes are exempt.
 
 Never in an artifact (hook blocks the headings, the rest is on you):
 - changelog shapes: revision history, what's new, changes in/since rev N, release notes, update log
 - delta prose: "updated to", "now does", "previously", "no longer", "fixed", "was changed", "as of", "currently", "recently"
 - dates other than the stamp; deploy, merge, MR, ticket, or rollout status
 - process: grill runs, swarm, doit, giantmem, sessions, worktrees, branches, "I tried", "we found while", review back-and-forth
+- audience steering: who to bring it to or who decides ("four calls for the CEO", a `Review with` / `Who decides` / `Sign-off` column or section, "run this by X", "before you talk to Y"), meeting prep, talking points, what to raise first with someone. Exec titles (CEO, CTO, CFO and the rest) are blocked outright: name the function (finance, product, legal) or drop the line. An open decision states its options and the direction taken, never whose call it is
 - local paths, store/user IDs, secrets, tokens, customer PII
 
 Republish = rewrite to the current truth, not append. A section that only existed to explain a change gets folded into the design or dropped.

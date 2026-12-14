@@ -482,7 +482,10 @@ def cmd_link(a):
         sys.exit(f"no frontmatter: {path}")
     start, end = span
     account = a.account or claude_account()
-    if getattr(a, "hub", False):
+    if getattr(a, "hub_note", False):
+        keys = ("artifact_hub_note", "artifact_hub_note_rev")
+        log = f"hub note {a.url}" + (f" · {a.log}" if a.log else "")
+    elif getattr(a, "hub", False):
         keys = ("artifact_hub", "artifact_hub_rev")
         log = f"hub {a.url}" + (f" · {a.log}" if a.log else "")
     else:
@@ -927,6 +930,23 @@ def self_test():
             "· hub https://hub.test/r/ · first hub\n- rev 2 · " in text
             and text.count("· hub https://hub.test/r/") == 2
         ), text
+        cmd_link(
+            argparse.Namespace(
+                note=str(r),
+                url="https://hub.test/r-note/",
+                rev=1,
+                log="own copy",
+                account=None,
+                hub=False,
+                hub_note=True,
+            )
+        )
+        noted = parse_fm(r) or {}
+        assert noted["artifact_hub_note"] == ["https://hub.test/r-note/"], noted
+        assert noted["artifact_hub_note_rev"] == ["1"], noted
+        assert noted["artifact_hub"] == ["https://hub.test/r/"], noted
+        assert noted["artifact_hub_rev"] == ["2"], noted
+        assert "· hub note https://hub.test/r-note/ · own copy" in r.read_text()
 
         frag = Path(d, "frag.html")
         frag.write_text(
@@ -1176,6 +1196,11 @@ def main(argv=None):
         "--hub",
         action="store_true",
         help="record the artifacts hub page as artifact_hub; claude.ai keys untouched",
+    )
+    k.add_argument(
+        "--hub-note",
+        action="store_true",
+        help="record the hub note page (the user's own) as artifact_hub_note; other keys untouched",
     )
     v = sub.add_parser(
         "convert",
