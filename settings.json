@@ -204,11 +204,21 @@
         ]
       },
       {
-        "matcher": "Artifact",
+        "matcher": "Artifact|mcp__artifacts-hub__publish_artifact|mcp__artifacts-hub__import_artifact",
         "hooks": [
           {
             "type": "command",
             "command": "python3 ~/.claude/hooks/artifact_gate.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "in=$(cat); case $in in *art\\ publish*|*art\\ import*|*import.ts*) printf %s \"$in\" | python3 ~/.claude/hooks/artifact_gate.py;; esac",
             "timeout": 10
           }
         ]
