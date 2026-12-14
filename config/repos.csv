@@ -31,7 +31,7 @@ zendesk-mcp|zendesk,/Users/bryan/dev/ai/zendesk-mcp,
 gcp_project|gcp-project,/Users/bryan/dev/infra/gcp_project,reusable gcp project module only; IAM bindings + ingress live in infra/terraform and infra/helm-core
 db-schema,/Users/bryan/dev/db-schema,liquibase schema repo; DDL MRs for every mysql db incl. concierge
 semantic-layer|recharge-semantic-layer,/Users/bryan/dev/data-eng/recharge-semantic-layer,
-artifacts-hub|artifact-hub|artifact-publish,/Users/bryan/dev/ai/artifact-publish,merge: github; babysit-merge
+artifacts-hub|artifact-hub|artifact-publish,/Users/bryan/dev/ai/artifact-publish,merge: github; babysit-merge; automerge 4/5 p2
 remi for shoppers|concierge|thirdbot,/Users/bryan/dev/ai/thirdbot,plain `remi` = the merchant-side remi stack in remi-wt
 spaceship-mcp|spaceship|spaceship dns,/Users/bryan/dev/ai/spaceship-mcp,
 forge-mcp|snowflake-mcp|internal snowflake mcp|snowflake internal mcp,/Users/bryan/dev/ai/forge-mcp,
