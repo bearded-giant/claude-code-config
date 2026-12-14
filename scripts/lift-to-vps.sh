@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hand the claude session in the current directory to the devbox in one step, after /exit:
+# Hand the claude session in the current directory to the devbox, after /exit (or /lift from inside it):
 # carry the checkout's git state (branch tip plus uncommitted work), copy the transcript, and
 # start dclaude on it in the box's tmux session for this directory. Paths match on both
 # machines through the /Users/bryan bridge, so nothing is rewritten.
@@ -41,6 +41,11 @@ else
   JSONL=$(ls -t "$DIR"/????????-*.jsonl 2>/dev/null | head -1)
   [ -n "$JSONL" ] || die "no session transcripts in $DIR"
   SESSION_ID=$(basename "$JSONL" .jsonl)
+fi
+
+if [ -n "${TMUX:-}" ] && tmux list-panes -a -F '#{@claude_session_id} #{pane_current_command}' 2>/dev/null \
+    | awk -v s="$SESSION_ID" '$1 == s && $2 !~ /^-?(ba|z|da|fi)?sh$/ { f = 1 } END { exit !f }'; then
+  die "session $SESSION_ID is still running in tmux: /exit it first, or run /lift inside it"
 fi
 
 NAME=$(basename "$PWD")
