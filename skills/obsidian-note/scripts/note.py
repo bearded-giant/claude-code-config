@@ -490,11 +490,14 @@ def cmd_link(a):
         log = f"hub {a.url}" + (f" · {a.log}" if a.log else "")
     else:
         keys, log = LINK_KEYS, a.log
-    fm = [
-        l
-        for l in text[start:end].splitlines()
-        if l.split(":", 1)[0].strip() not in keys
-    ]
+    lines = text[start:end].splitlines()
+    drop = set(keys)
+    # a hub page is one kind: relinking its url under the other kind moves it
+    other = {"artifact_hub": "artifact_hub_note", "artifact_hub_note": "artifact_hub"}
+    swap = other.get(keys[0])
+    if swap and f"{swap}: {a.url}" in lines:
+        drop |= {swap, f"{swap}_rev"}
+    fm = [l for l in lines if l.split(":", 1)[0].strip() not in drop]
     fm += [f"{keys[0]}: {a.url}", f"{keys[1]}: {a.rev}"]
     if account and keys == LINK_KEYS:
         fm.append(f"artifact_account: {account}")
@@ -947,6 +950,21 @@ def self_test():
         assert noted["artifact_hub"] == ["https://hub.test/r/"], noted
         assert noted["artifact_hub_rev"] == ["2"], noted
         assert "· hub note https://hub.test/r-note/ · own copy" in r.read_text()
+        cmd_link(
+            argparse.Namespace(
+                note=str(r),
+                url="https://hub.test/r/",
+                rev=2,
+                log="moved to notes",
+                account=None,
+                hub=False,
+                hub_note=True,
+            )
+        )
+        moved = parse_fm(r) or {}
+        assert "artifact_hub" not in moved and "artifact_hub_rev" not in moved, moved
+        assert moved["artifact_hub_note"] == ["https://hub.test/r/"], moved
+        assert moved["artifact_account"] == before["artifact_account"], moved
 
         frag = Path(d, "frag.html")
         frag.write_text(
