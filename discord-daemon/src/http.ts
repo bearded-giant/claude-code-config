@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { DAEMON_TOKEN, BIND_HOST, BIND_PORT, MOCK_DISCORD } from './config.ts'
 import { registry } from './registry.ts'
+import { pickSession } from './control.ts'
 import { restartSessions, sessionForPane } from './restart.ts'
 import { formatAsk, registerAsk } from './ask.ts'
 import { metrics } from './metrics.ts'
@@ -100,7 +101,10 @@ async function handle(req: Request, bot: DiscordBot): Promise<Response> {
   }
 
   if (req.method === 'GET' && path === '/sessions') {
-    return json({ sessions: registry.list() })
+    const key = url.searchParams.get('key')
+    if (!key) return json({ sessions: registry.list() })
+    const s = pickSession(registry.list(), key)
+    return typeof s === 'string' ? json({ error: s }, 404) : json({ session: s })
   }
 
   // Mock-only: inject an inbound thread message for smoke testing.

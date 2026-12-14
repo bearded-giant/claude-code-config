@@ -10,6 +10,7 @@
 #   scripts/land-from-vps.sh --no-resume     # sync only, print the resume command
 #   scripts/land-from-vps.sh --force         # exit the box session even mid-turn
 #   scripts/land-from-vps.sh <session-id>    # a specific session, not the box's newest
+#   scripts/land-from-vps.sh <label|short-id> # from any directory: the box session Discord `list` shows
 
 set -euo pipefail
 
@@ -22,7 +23,7 @@ while [ $# -gt 0 ]; do
                  ACCT="$2"; shift 2;;
     --no-resume) RESUME=0; shift;;
     --force)     FORCE=1; shift;;
-    -h|--help)   sed -n '2,12p' "$0"; exit 0;;
+    -h|--help)   sed -n '2,13p' "$0"; exit 0;;
     -*)          echo "land: unknown flag: $1" >&2; exit 2;;
     *)           SESSION_ID="$1"; shift;;
   esac
@@ -32,6 +33,17 @@ case "$ACCT" in team|ent) ;; *) echo "land: --acct must be team or ent (got '$AC
 die() { echo "land: $*" >&2; exit 1; }
 # the script comes on stdin; every argument is quoted for the remote login shell
 rsh() { local q; q=$(printf '%q ' "$@"); ssh "$REMOTE" "bash -l -s -- $q"; }
+
+if [ -n "$SESSION_ID" ] && ! [[ "$SESSION_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}- ]]; then
+  KEY=$SESSION_ID; SESSION_ID=""
+  CWD=$(rsh "$KEY" <<'EOF'
+curl -sS -m 10 -G http://127.0.0.1:7777/sessions --data-urlencode "key=$1" -H "x-daemon-token: $DISCORD_DAEMON_TOKEN" \
+  | python3 -c 'import json, sys; d = json.load(sys.stdin); s = d.get("session"); print(s["cwd"]) if s else sys.exit(d.get("error", "no answer"))'
+EOF
+  ) || die "could not resolve '$KEY' on $REMOTE (above)"
+  [ -d "$CWD" ] || die "'$KEY' runs in $CWD on $REMOTE, which this machine does not have"
+  cd "$CWD"
+fi
 
 DIR="$HOME/.claude/projects/$(echo "$PWD" | sed 's/[^A-Za-z0-9]/-/g')"
 NAME=$(basename "$PWD")
