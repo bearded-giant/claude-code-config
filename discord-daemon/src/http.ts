@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { DAEMON_TOKEN, BIND_HOST, BIND_PORT, MOCK_DISCORD } from './config.ts'
 import { registry } from './registry.ts'
 import { pickSession } from './control.ts'
+import { formatMirror } from './mirror.ts'
 import { restartSessions, sessionForPane } from './restart.ts'
 import { formatAsk, registerAsk } from './ask.ts'
 import { metrics } from './metrics.ts'
@@ -30,6 +31,7 @@ const AskBody = z.object({
   })).min(1),
 })
 
+const MirrorBody = z.object({ pane: z.string().regex(/^%\d+$/), role: z.enum(['user', 'assistant']), text: z.string() })
 const SendBody = z.object({
   chat_id: z.string().min(1),
   text: z.string(),
@@ -143,6 +145,20 @@ async function handle(req: Request, bot: DiscordBot): Promise<Response> {
     }
     registerAsk(sess.sessionId, body.pane, body.questions)
     return json({ relayed: true })
+  }
+
+  if (req.method === 'POST' && path === '/mirror') {
+    let body: z.infer<typeof MirrorBody>
+    try { body = MirrorBody.parse(await req.json()) } catch (err) { return json({ error: `bad body: ${(err as Error).message}` }, 400) }
+    const sess = sessionForPane(body.pane)
+    const text = formatMirror(body.role, body.text)
+    if (!sess || !text) return json({ mirrored: false })
+    try {
+      await bot.sendToThread(sess.threadId, text)
+    } catch (e) {
+      return json({ error: (e as Error).message }, 500)
+    }
+    return json({ mirrored: true })
   }
 
   const sessMatch = path.match(/^\/sessions\/([^/]+)(?:\/(.+))?$/)
