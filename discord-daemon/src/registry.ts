@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'fs'
 import { dirname } from 'path'
 import type { Session, InboxEvent } from './types.ts'
-import { HEARTBEAT_STALE_MS, SESSIONS_FILE } from './config.ts'
+import { DORMANT_PRUNE_MS, HEARTBEAT_STALE_MS, SESSIONS_FILE } from './config.ts'
 
 type Subscriber = (ev: InboxEvent) => void
 
@@ -199,6 +199,13 @@ class Registry {
     }
     for (const s of stale) this.markDormant(s.sessionId)
     return stale
+  }
+
+  // a dormant thread is archived already, so only the entry goes; a later resume gets a new thread
+  pruneDormant(now = Date.now()): Session[] {
+    const cutoff = now - DORMANT_PRUNE_MS
+    const old = [...this.bySession.values()].filter(e => e.state === 'dormant' && e.lastHeartbeat < cutoff)
+    return old.map(e => this.delete(e.sessionId)).filter((s): s is Session => s !== null)
   }
 }
 

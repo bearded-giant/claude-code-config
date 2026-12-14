@@ -25,6 +25,7 @@ export const SESSIONS_CHANNEL_ID = process.env.DISCORD_SESSIONS_CHANNEL_ID ?? ''
 
 export const HEARTBEAT_STALE_MS = parseInt(process.env.HEARTBEAT_STALE_MS ?? '90000', 10)
 export const HEARTBEAT_SWEEP_MS = 15000
+export const DORMANT_PRUNE_MS = parseInt(process.env.DORMANT_PRUNE_DAYS ?? '14', 10) * 86_400_000
 
 // Skip Discord gateway entirely. HTTP API still served. Stub thread IDs.
 // Used by smoke tests + dev-mode runs without a real bot token.

@@ -42,6 +42,9 @@ const sweepTimer = setInterval(async () => {
     process.stderr.write(`daemon: marking dormant (heartbeat lost): ${s.label} (${s.sessionId})\n`)
     try { await bot.archiveSessionThread(s.threadId, 'heartbeat lost') } catch {}
   }
+  for (const s of registry.pruneDormant()) {
+    process.stderr.write(`daemon: pruned dormant session: ${s.label} (${s.sessionId})\n`)
+  }
 }, HEARTBEAT_SWEEP_MS)
 
 let shuttingDown = false
