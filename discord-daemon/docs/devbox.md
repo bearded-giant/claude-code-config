@@ -113,7 +113,7 @@ The worktree prefix functions from dotfiles load on the box with their bases und
 | `cwtr <branch>` | remove the worktree |
 | `cwtprune`, `cwtrepair` | prune stale worktree records, repair the layout |
 
-`lift` creates the box worktree for the session it hands over. By hand, for a feature branch you want on both machines: push it from where it exists, `cwta <branch>` on the other machine, then from the laptop `scripts/mutagen-sync-giantmem.sh <alias>`. That script creates one `gm-<alias>-<branch>` session per worktree that exists on both sides and skips the rest, so run it again after adding a worktree. When the branch is done, `cwtr <branch>` on each machine and `mutagen sync terminate gm-<alias>-<branch>`.
+`lift` creates the box worktree for the session it hands over and, when the checkout has a `.giantmem`, runs `mutagen-sync-giantmem.sh` on it. By hand, for a feature branch you want on both machines: push it from where it exists, `cwta <branch>` on the other machine, then from the laptop `scripts/mutagen-sync-giantmem.sh <alias>`. That script creates one `gm-<alias>-<branch>` session per worktree that exists on both sides and skips the rest, along with any `.giantmem` another mutagen session already covers; a path resolves to its `repos.csv` alias, so run it again after adding a worktree. When the branch is done, `cwtr <branch>` on each machine and `mutagen sync terminate gm-<alias>-<branch>`.
 
 `git worktree list` on the box prints physical home paths for worktrees the clone script made and bridged paths for ones the prefix functions made. Both resolve to the same files; the cwd you start sessions from is what matters, and that stays `$BRIDGE/...`.
 

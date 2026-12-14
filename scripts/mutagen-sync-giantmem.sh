@@ -16,7 +16,18 @@ CSV="$HERE/../config/repos.csv"
 
 if [ -d "$TARGET" ]; then
   path=$(cd "$TARGET" && pwd)
-  alias=$(basename "$path")
+  # same session names as the alias form, so a path never duplicates an alias-made session
+  alias=$(python3 - "$CSV" "$path" <<'PY'
+import csv, sys
+csv_path, want = sys.argv[1], sys.argv[2]
+base = want.split("-wt/")[0] + "-wt" if "-wt/" in want else want
+for names, path, _ in list(csv.reader(open(csv_path)))[1:]:
+    if path.rstrip("/") in (want, base):
+        print(names.split("|")[0].strip())
+        break
+PY
+  )
+  alias=${alias:-$(basename "$path")}
 else
   alias="$TARGET"
   path=$(python3 - "$CSV" "$TARGET" <<'EOF'
@@ -53,10 +64,15 @@ fi
 remote_present=$(printf '%s\n' "${candidates[@]}" | ssh "$VPS_HOST" 'while IFS= read -r d; do [ -d "$d" ] && echo "$d"; done; true')
 
 mutagen daemon start >/dev/null 2>&1 || true
+existing=$(mutagen sync list 2>/dev/null || true)
 created=0
 for d in "${candidates[@]}"; do
   if ! grep -qxF "$d" <<<"$remote_present"; then
     echo "==> skip $d: not on $VPS_HOST"
+    continue
+  fi
+  if awk -v u="$d/.giantmem" '$1 == "URL:" && $2 == u { f = 1 } END { exit !f }' <<<"$existing"; then
+    echo "==> skip $d: its .giantmem is already in a mutagen session"
     continue
   fi
   name="gm-$alias"

@@ -82,6 +82,13 @@ EOF
   ssh "$REMOTE" "cd $(printf %q "$TOP") && bash -s -- apply $(printf %q "$BRANCH")" < "$HERE/wt-carry.sh" \
     || die "$REMOTE refused the code state (above); nothing was started"
   echo "  code:     $BRANCH @ ${HEAD_SHA:0:8}$([ "$SNAP" = "$HEAD_SHA" ] || echo ' + uncommitted work')"
+  if [ -d "$TOP/.giantmem" ] && command -v mutagen >/dev/null; then
+    if VPS_HOST="$REMOTE" "$HERE/mutagen-sync-giantmem.sh" "$TOP" >/dev/null 2>&1; then
+      echo "  giantmem: synced with mutagen"
+    else
+      echo "  giantmem: mutagen sync not started (scripts/mutagen-sync-giantmem.sh $TOP)"
+    fi
+  fi
 fi
 
 ssh "$REMOTE" "mkdir -p $(printf %q "$DIR")"
