@@ -63,12 +63,15 @@ Fixed
 - tasks.md 3.2 checked
 - recharge-auth: deleted merged branches session-index-reads, sec-3897-logout-cutoff
 Handoff
+- model: opus (scoped follow-through: push, then babysit recharge-auth!47)
 - ~/Recharge-Notes/areas/<project>/handoffs/features/<name>.md
 safe to exit: no: push recharge-auth
 
 recharge-auth!47 https://gitlab.rechargeapps.net/<group>/recharge-auth/-/merge_requests/47
 splunk dashboard https://<tenant>.splunkcloud.com/en-US/app/search/<id>
 ```
+
+`model:` sits above the handoff path and names who should run the handoff's `Start here`, with a short reason. `fable`: deep reasoning, such as an unexplained bug that needs a wide trace, a design or one-way-door call, a cross-repo contract, or a thread that stalled after two attempts. `opus`: scoped execution, such as a task list, a known fix, follow-through, or docs. Fable has its own weekly cap, so pick `opus` when either fits. No handoff written → no `model:` line.
 
 The links close the output, one per line, after `safe to exit`. Omit the block when the session created none.
 
