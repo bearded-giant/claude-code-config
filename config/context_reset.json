@@ -1,0 +1,5 @@
+{
+  "tmux_sessions": ["slayer"],
+  "below": 20,
+  "idle_seconds": 60
+}

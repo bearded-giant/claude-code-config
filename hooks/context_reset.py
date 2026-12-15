@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOOKS = Path(__file__).resolve().parent
+CONFIG = HOOKS.parent / "config" / "context_reset.json"
+STATE = Path(
+    os.environ.get("CONTEXT_RESET_STATE")
+    or Path.home() / ".local" / "state" / "claude-context-reset"
+)
+SAFE = re.compile(r"safe to exit:\s*(yes|no)", re.IGNORECASE)
+HANDOFF = re.compile(r"(/[^\s`'\"<>()]+/handoffs/[^\s`'\"<>()]+\.md)")
+RULE = re.compile(r"^─{3,}")
+EMPTY_BOX = re.compile(r"^❯[\s ]*$")
+BACKGROUND = re.compile(r"background task|\b\d+ shells?\b|\b\d+ monitors?\b")
+REASON = (
+    "Context is {ctx} points from auto-compact. Run the wrap skill now (Skill tool, "
+    "skill `wrap`): write this work's handoff with `status: ready` and a `## Paste prompt`, "
+    "and end with its `safe to exit:` line. After you stop, this pane is cleared and "
+    "the handoff's paste prompt starts the next session here."
+)
+
+
+def config():
+    try:
+        cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cfg = {}
+    return {
+        "tmux_sessions": cfg.get("tmux_sessions") or [],
+        "below": int(cfg.get("below", 20)),
+        "idle_seconds": int(cfg.get("idle_seconds", 60)),
+    }
+
+
+def tmux(*args, data=None):
+    try:
+        r = subprocess.run(
+            ["tmux", *args],
+            input=data,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def log(msg):
+    try:
+        STATE.mkdir(parents=True, exist_ok=True)
+        with open(STATE / "events.log", "a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+    except OSError:
+        pass
+
+
+def notify(msg):
+    log(f"notify {msg}")
+    try:
+        subprocess.run(
+            [
+                "osascript",
+                "-e",
+                f'display notification {json.dumps(msg)} with title "context reset"',
+            ],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def load_state(sid):
+    try:
+        return json.loads((STATE / f"{sid}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(sid, st):
+    STATE.mkdir(parents=True, exist_ok=True)
+    tmp = STATE / f"{sid}.json.tmp"
+    tmp.write_text(json.dumps(st), encoding="utf-8")
+    tmp.replace(STATE / f"{sid}.json")
+
+
+def gauge(pane):
+    v = tmux("show-option", "-pqv", "-t", pane, "@claude_ctx")
+    return int(v) if v.isdigit() else None
+
+
+def box_empty(screen):
+    lines = [ln for ln in screen.splitlines() if ln.strip()][-14:]
+    for i, ln in enumerate(lines):
+        if RULE.match(ln):
+            return i + 1 < len(lines) and bool(EMPTY_BOX.match(lines[i + 1]))
+    return False
+
+
+def idle(pane):
+    if tmux("show-option", "-pqv", "-t", pane, "@claude_state") != "ready":
+        return False
+    screen = tmux("capture-pane", "-p", "-t", pane)
+    return "esc to interrupt" not in screen and box_empty(screen)
+
+
+def background(pane):
+    tail = "\n".join(tmux("capture-pane", "-p", "-t", pane).splitlines()[-6:])
+    return bool(BACKGROUND.search(tail))
+
+
+def ready_after(path, since):
+    try:
+        st = os.stat(path)
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return (
+        st.st_mtime >= since - 5
+        and re.search(r"^status: ready$", text, re.MULTILINE) is not None
+    )
+
+
+def paste_prompt(handoff):
+    lines, inside, found = [], False, False
+    try:
+        text = Path(handoff).read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    for ln in text.splitlines():
+        if ln.startswith("## Paste prompt"):
+            found = True
+            continue
+        if found and ln.startswith("```"):
+            if inside:
+                break
+            inside = True
+            continue
+        if found and inside:
+            lines.append(ln)
+    prompt = "\n".join(lines).strip()
+    return prompt or f"Read this handoff first and act on its Start here: {handoff}"
+
+
+def last_text(data):
+    text = data.get("last_assistant_message")
+    if isinstance(text, str) and text:
+        return text
+    path = data.get("transcript_path") or ""
+    if not path:
+        return ""
+    sys.path.insert(0, str(HOOKS))
+    try:
+        from _transcript import (
+            last_assistant_text,
+        )  # pylint: disable=import-outside-toplevel
+    except ImportError:
+        return ""
+    return last_assistant_text(path)
+
+
+def spawn_fresh(pane, handoff, since, sid):
+    subprocess.Popen(  # pylint: disable=consider-using-with
+        [
+            sys.executable,
+            str(HOOKS / "context_reset.py"),
+            "--fresh",
+            pane,
+            handoff,
+            str(since),
+            sid,
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def finish(pane, sid, st, text):
+    m = SAFE.search(text or "")
+    if not m:
+        return
+    if m.group(1).lower() == "no":
+        st["phase"] = "held"
+        save_state(sid, st)
+        notify(f"{pane}: wrap ended 'safe to exit: no'; not cleared")
+        return
+    handoff = next(
+        (p for p in reversed(HANDOFF.findall(text)) if ready_after(p, st["since"])),
+        None,
+    )
+    if not handoff:
+        st["phase"] = "held"
+        save_state(sid, st)
+        notify(f"{pane}: wrap named no ready handoff; not cleared")
+        return
+    st.update(phase="fresh", handoff=handoff)
+    save_state(sid, st)
+    log(f"{pane} {sid} wrapped, handoff {handoff}")
+    spawn_fresh(pane, handoff, st["since"], sid)
+
+
+def wait_idle(pane, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if idle(pane):
+            return True
+        time.sleep(2)
+    return False
+
+
+def fresh(pane, handoff, since, sid):
+    st = load_state(sid)
+    if not wait_idle(pane, 300):
+        notify(f"{pane}: never idle after its wrap; not cleared")
+        return
+    if background(pane):
+        notify(f"{pane}: a background task still runs after its wrap; not cleared")
+        return
+    if not ready_after(handoff, float(since)):
+        notify(f"{pane}: {handoff} is no longer ready; not cleared")
+        return
+    tmux("send-keys", "-t", pane, "-l", "/clear")
+    time.sleep(0.6)
+    tmux("send-keys", "-t", pane, "Enter")
+    time.sleep(4)
+    if not wait_idle(pane, 30):
+        notify(f"{pane}: not idle after /clear; prompt not pasted")
+        return
+    tmux("load-buffer", "-b", "context_reset", "-", data=paste_prompt(handoff))
+    tmux("paste-buffer", "-p", "-d", "-b", "context_reset", "-t", pane)
+    time.sleep(1.5)
+    tmux("send-keys", "-t", pane, "Enter")
+    st["phase"] = "done"
+    save_state(sid, st)
+    log(f"{pane} {sid} cleared and prompted from {handoff}")
+
+
+def transcript_of(sid):
+    hits = glob.glob(str(Path.home() / ".claude" / "projects" / "*" / f"{sid}.jsonl"))
+    return hits[0] if hits else ""
+
+
+def sweep(cfg, now=None):
+    now = now or time.time()
+    fmt = "#{session_name}\t#{pane_id}\t#{@claude_session_id}\t#{@claude_ctx}\t#{@claude_state}\t#{@claude_state_at}"
+    for line in tmux("list-panes", "-a", "-F", fmt).splitlines():
+        sess, pane, sid, ctx, state, at = (line.split("\t") + [""] * 6)[:6]
+        if sess not in cfg["tmux_sessions"] or not sid or not ctx.isdigit():
+            continue
+        st = load_state(sid)
+        at = float(at) if at.replace(".", "", 1).isdigit() else 0.0
+        if st.get("phase") == "wrapping" and st.get("by") == "sweep":
+            if state == "ready" and at > st["since"] + 5:
+                finish(
+                    pane, sid, st, last_text({"transcript_path": transcript_of(sid)})
+                )
+            continue
+        if st or int(ctx) >= cfg["below"] or state != "ready":
+            continue
+        if now - at < cfg["idle_seconds"] or not idle(pane):
+            continue
+        save_state(
+            sid,
+            {
+                "phase": "wrapping",
+                "since": now,
+                "pane": pane,
+                "by": "sweep",
+                "ctx": int(ctx),
+            },
+        )
+        log(f"{pane} {sid} at {ctx}, idle: typed /wrap")
+        tmux("send-keys", "-t", pane, "-l", "/wrap")
+        time.sleep(0.6)
+        tmux("send-keys", "-t", pane, "Enter")
+
+
+def loop(seconds):
+    STATE.mkdir(parents=True, exist_ok=True)
+    pidfile = STATE / "loop.pid"
+    try:
+        os.kill(int(pidfile.read_text()), 0)
+        print("context_reset loop already running")
+        return
+    except (OSError, ValueError):
+        pidfile.write_text(str(os.getpid()))
+    log(f"loop started, every {seconds}s")
+    while True:
+        try:
+            sweep(config())
+        # pylint: disable-next=broad-exception-caught
+        except Exception as exc:  # noqa: BLE001
+            log(f"sweep error {exc!r}")
+        time.sleep(seconds)
+
+
+def main():
+    if sys.argv[1:2] == ["--fresh"]:
+        fresh(*sys.argv[2:6])
+        return
+    if sys.argv[1:2] == ["--loop"]:
+        loop(int(sys.argv[2]) if len(sys.argv) > 2 else 15)
+        return
+    if sys.argv[1:2] == ["--sweep"]:
+        sweep(config())
+        return
+    try:
+        data = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        return
+    pane = os.environ.get("TMUX_PANE")
+    if not pane or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli").startswith("sdk"):
+        return
+    cfg = config()
+    if tmux("display", "-p", "-t", pane, "#S") not in cfg["tmux_sessions"]:
+        return
+    sid = data.get("session_id") or ""
+    if not sid:
+        return
+    st = load_state(sid)
+    if st.get("phase") == "wrapping":
+        finish(pane, sid, st, last_text(data))
+        return
+    if st or data.get("stop_hook_active"):
+        return
+    ctx = gauge(pane)
+    if ctx is None or ctx >= cfg["below"]:
+        return
+    save_state(
+        sid,
+        {
+            "phase": "wrapping",
+            "since": time.time(),
+            "pane": pane,
+            "by": "hook",
+            "ctx": ctx,
+        },
+    )
+    log(f"{pane} {sid} at {ctx}: asked to wrap")
+    print(json.dumps({"decision": "block", "reason": REASON.format(ctx=ctx)}))
+
+
+if __name__ == "__main__":
+    main()

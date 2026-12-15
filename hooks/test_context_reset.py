@@ -1,0 +1,207 @@
+import importlib.util
+import io
+import json
+import os
+import sys
+import tempfile
+import time
+from contextlib import redirect_stdout
+from pathlib import Path
+from typing import Any
+
+TMP = tempfile.mkdtemp()
+os.environ["CONTEXT_RESET_STATE"] = os.path.join(TMP, "state")
+
+
+def load(name) -> Any:
+    spec = importlib.util.spec_from_file_location(
+        name, Path(__file__).with_name(f"{name}.py")
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+mod = load("context_reset")
+cfg_file = Path(TMP) / "context_reset.json"
+cfg_file.write_text(
+    json.dumps({"tmux_sessions": ["slayer"], "below": 20, "idle_seconds": 60})
+)
+mod.CONFIG = cfg_file
+
+IDLE_SCREEN = "done\n" + "─" * 40 + " lane ─\n❯ \n" + "─" * 40 + "\n  [E] │ opus │ x\n"
+TYPED_SCREEN = "done\n" + "─" * 40 + " lane ─\n❯ /clear\n" + "─" * 40 + "\n"
+
+panes: dict = {}
+sent: list = []
+spawned: list = []
+notes: list = []
+
+
+def fake_tmux(*args, data=None):  # pylint: disable=unused-argument
+    del data
+    if args[0] == "display":
+        return panes.get("session", "slayer")
+    if args[0] == "show-option":
+        return panes.get(args[-1], "")
+    if args[0] == "capture-pane":
+        return panes.get("screen", IDLE_SCREEN)
+    if args[0] == "send-keys":
+        sent.append(args[-1])
+        return ""
+    if args[0] == "list-panes":
+        return panes.get("list", "")
+    return ""
+
+
+mod.tmux = fake_tmux
+mod.spawn_fresh = lambda *a: spawned.append(a)
+mod.notify = notes.append
+
+
+def reset(**opts):
+    panes.clear()
+    panes.update(opts)
+    sent.clear()
+    spawned.clear()
+    notes.clear()
+    for f in Path(os.environ["CONTEXT_RESET_STATE"]).glob("*.json"):
+        f.unlink()
+
+
+def run_hook(payload):
+    os.environ["TMUX_PANE"] = "%1"
+    sys.stdin = io.StringIO(json.dumps(payload))
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        mod.main()
+    out = buf.getvalue().strip()
+    return json.loads(out) if out else None
+
+
+def handoff(status="ready", prompt="Resume lane X.\nStep 1."):
+    path = Path(TMP) / "handoffs" / "features" / "lane.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        f"---\nstatus: {status}\n---\n# H\n\n## Paste prompt\n\n```\n{prompt}\n```\n"
+    )
+    return str(path)
+
+
+def test_other_tmux_session_is_left_alone():
+    reset(session="work", **{"@claude_ctx": "5"})
+    assert run_hook({"session_id": "s1"}) is None
+
+
+def test_low_context_blocks_with_a_wrap_order():
+    reset(**{"@claude_ctx": "12"})
+    out = run_hook({"session_id": "s1"})
+    assert out is not None
+    assert out["decision"] == "block"
+    assert "12 points" in out["reason"] and "wrap" in out["reason"]
+    assert mod.load_state("s1")["phase"] == "wrapping"
+
+
+def test_enough_context_does_nothing():
+    reset(**{"@claude_ctx": "45"})
+    assert run_hook({"session_id": "s1"}) is None
+    assert mod.load_state("s1") == {}
+
+
+def test_retry_stop_does_not_block_twice():
+    reset(**{"@claude_ctx": "12"})
+    assert run_hook({"session_id": "s1", "stop_hook_active": True}) is None
+
+
+def test_wrap_with_ready_handoff_spawns_the_reset():
+    reset(**{"@claude_ctx": "12"})
+    run_hook({"session_id": "s1"})
+    path = handoff()
+    text = f"Handoff\n- {path}\nsafe to exit: yes"
+    assert (
+        run_hook(
+            {
+                "session_id": "s1",
+                "stop_hook_active": True,
+                "last_assistant_message": text,
+            }
+        )
+        is None
+    )
+    assert spawned and spawned[0][1] == path
+    assert mod.load_state("s1")["phase"] == "fresh"
+
+
+def test_wrap_not_safe_is_held():
+    reset(**{"@claude_ctx": "12"})
+    run_hook({"session_id": "s1"})
+    run_hook(
+        {
+            "session_id": "s1",
+            "stop_hook_active": True,
+            "last_assistant_message": "safe to exit: no",
+        }
+    )
+    assert not spawned and notes
+    assert mod.load_state("s1")["phase"] == "held"
+
+
+def test_stale_handoff_is_not_used():
+    reset(**{"@claude_ctx": "12"})
+    path = handoff()
+    os.utime(path, (time.time() - 3600, time.time() - 3600))
+    run_hook({"session_id": "s1"})
+    run_hook(
+        {
+            "session_id": "s1",
+            "stop_hook_active": True,
+            "last_assistant_message": f"{path}\nsafe to exit: yes",
+        }
+    )
+    assert not spawned and mod.load_state("s1")["phase"] == "held"
+
+
+def test_paste_prompt_and_fallback():
+    assert (
+        mod.paste_prompt(handoff(prompt="Line one\nLine two")) == "Line one\nLine two"
+    )
+    missing = str(Path(TMP) / "nope.md")
+    assert missing in mod.paste_prompt(missing)
+
+
+def test_box_empty_reads_the_prompt_box():
+    assert mod.box_empty(IDLE_SCREEN)
+    assert not mod.box_empty(TYPED_SCREEN)
+    assert not mod.box_empty("no claude here\n$ ")
+
+
+def test_sweep_types_wrap_into_a_low_idle_pane():
+    now = time.time()
+    reset(list=f"slayer\t%2\ts2\t11\tready\t{now - 120}", **{"@claude_state": "ready"})
+    mod.sweep(mod.config(), now=now)
+    assert sent == ["/wrap", "Enter"]
+    assert mod.load_state("s2")["by"] == "sweep"
+
+
+def test_sweep_waits_out_a_fresh_idle_and_skips_handled_sessions():
+    now = time.time()
+    reset(list=f"slayer\t%2\ts2\t11\tready\t{now - 10}", **{"@claude_state": "ready"})
+    mod.sweep(mod.config(), now=now)
+    assert not sent
+    mod.save_state("s2", {"phase": "wrapping", "since": now, "by": "hook"})
+    panes["list"] = f"slayer\t%2\ts2\t11\tready\t{now - 120}"
+    mod.sweep(mod.config(), now=now)
+    assert not sent
+
+
+def main():
+    os.environ["CLAUDE_CODE_ENTRYPOINT"] = "cli"
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            fn()
+    print("ok")
+
+
+if __name__ == "__main__":
+    main()
