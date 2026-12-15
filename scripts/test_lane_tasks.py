@@ -102,6 +102,7 @@ def test_once_publishes_on_change_and_respects_the_gap():
     mod.config = lambda: {"s": {"note": str(note), "min_publish_gap": 300}}
     mod.lanes = lambda session: rows
     mod.publish = lambda name, cfg: published.append(name) or True
+    mod.lists_view = lambda session: {"lanes": [], "yours": [], "sig": ""}
     mod.once()
     assert published == ["s"]
     rows[0]["mtime"] = 2.0
@@ -109,6 +110,51 @@ def test_once_publishes_on_change_and_respects_the_gap():
     mod.once()
     assert published == ["s"]
     assert mod.load_state("s")["pending"] is True
+
+
+DOIT = """List: ai-reports (3 items)
+
+[~] claude: [build] 258. build P5 records [wt:dbt-parity] [feat:dbt-parity]  [id:a_1]
+    notes:
+    something
+[ ] [gate] 205. Sources page: Gorgias reconnect [wt:sources] [feat:s]  [id:b_2]
+[ ] claude: [measure] 62. size the reread [wt:sources]  [id:c_3]
+"""
+
+
+def test_parse_items_reads_status_tags_and_owner():
+    items = mod.parse_items(DOIT)
+    assert [i["label"] for i in items] == [
+        "claude: [build] 258. build P5 records",
+        "[gate] 205. Sources page: Gorgias reconnect",
+        "claude: [measure] 62. size the reread",
+    ]
+    assert items[0]["active"] and items[0]["wt"] == "dbt-parity" and items[0]["claude"]
+    assert not items[1]["claude"] and items[1]["wt"] == "sources"
+
+
+def test_render_shows_lists_drift_and_yours():
+    items = mod.parse_items(DOIT)
+    r_dbt = {"window": "dbt wt", "list": "ai-reports", "wt": "dbt-parity"}
+    r_src = {"window": "src wt", "list": "ai-reports", "wt": "sources"}
+    view = {
+        "lanes": [
+            (r_dbt, items[0]["label"], 1, ""),
+            (r_src, "", 2, "nothing in progress"),
+        ],
+        "yours": [("ai-reports", items[1])],
+        "sig": "x",
+    }
+    text = mod.render([], view)
+    assert (
+        "| `dbt wt` | `ai-reports` | claude: [build] 258. build P5 records | 1 |  |"
+        in text
+    )
+    assert "| `src wt` | `ai-reports` | none | 2 | nothing in progress |" in text
+    assert (
+        "- `ai-reports`: [gate] 205. Sources page: Gorgias reconnect (`sources`)"
+        in text
+    )
 
 
 def main():

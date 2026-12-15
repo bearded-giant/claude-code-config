@@ -17,6 +17,10 @@ STATE = Path(
 )
 START, END = "<!-- lane-tasks:start -->", "<!-- lane-tasks:end -->"
 BOX = re.compile(r"^(\s*)- \[([ xX])\] (.*)$")
+ITEM = re.compile(r"^\[([ ~])\] (.*?)\s*\[id:([^\]]+)\]\s*$")
+TAG = re.compile(r"\s*\[(wt|feat):([^\]]*)\]")
+LIST_TTL = 60
+_lists_cache: dict = {}
 SHOW_OPEN = 6
 
 
@@ -100,6 +104,87 @@ def summarize(tasks):
     return done, open_
 
 
+def prime():
+    import importlib.util  # pylint: disable=import-outside-toplevel
+
+    spec = importlib.util.spec_from_file_location(
+        "doit_session_prime", ROOT / "hooks" / "doit_session_prime.py"
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def parse_items(text):
+    items = []
+    for line in text.splitlines():
+        m = ITEM.match(line)
+        if not m:
+            continue
+        tags = dict(TAG.findall(m.group(2)))
+        label = TAG.sub("", m.group(2)).strip()
+        items.append(
+            {
+                "active": m.group(1) == "~",
+                "label": label,
+                "wt": tags.get("wt", ""),
+                "feat": tags.get("feat", ""),
+                "claude": "claude:" in label,
+            }
+        )
+    return items
+
+
+def list_items(name, now=None):
+    now = now or time.time()
+    hit = _lists_cache.get(name)
+    if hit and now - hit[0] < LIST_TTL:
+        return hit[1], hit[2]
+    raw = ""
+    for flt in ("in_progress", "pending"):
+        _, out = run(
+            "doit", "call", "list_todos", json.dumps({"list": name, "filter": flt})
+        )
+        raw += out + "\n"
+    seen, items = set(), []
+    for it in parse_items(raw):
+        key = (it["label"], it["wt"])
+        if key not in seen:
+            seen.add(key)
+            items.append(it)
+    _lists_cache[name] = (now, items, hashlib.sha1(raw.encode()).hexdigest())
+    return items, _lists_cache[name][2]
+
+
+def lists_view(session):
+    view = {"lanes": [], "yours": [], "sig": ""}
+    p_ = prime()
+    seen, sigs, lists_seen = set(), [], set()
+    for pane in panes(session):
+        root = p_.git_root(pane["path"])
+        if not root or root in seen:
+            continue
+        seen.add(root)
+        found = feature_of(pane["path"])
+        feature = found[1] if found else ""
+        name, wt = p_.list_name(root), p_.worktree_name(root)
+        items, sig = list_items(name)
+        if name not in lists_seen:
+            lists_seen.add(name)
+            sigs.append(sig)
+            view["yours"] += [(name, it) for it in items if not it["claude"]]
+        mine = [
+            it for it in items if it["wt"] == wt or (feature and it["feat"] == feature)
+        ]
+        active = "; ".join(it["label"] for it in mine if it["active"])
+        drift = "nothing in progress" if mine and not active else ""
+        row = {"window": pane["window"], "list": name, "wt": wt}
+        view["lanes"].append((row, active, len(mine), drift))
+    view["sig"] = "".join(sigs)
+    return view
+
+
 def lanes(session):
     seen, rows = set(), []
     for p in panes(session):
@@ -123,13 +208,13 @@ def lanes(session):
     return rows
 
 
-def render(rows):
+def render(rows, view=None):
     out = [
         START,
         "## Feature tasks",
         "",
         (
-            "Built from each live lane's `tasks.md`, the record a lane is tracked by; "
+            "Built from each live lane's `tasks.md`, the record a lane is tracked by, and its doit list; "
             f"rebuilt when one changes. Read {time.strftime('%H:%M')} ET."
         ),
         "",
@@ -148,6 +233,24 @@ def render(rows):
         out += [f"- {t}" for t in r["open"][:SHOW_OPEN]]
         if len(r["open"]) > SHOW_OPEN:
             out.append(f"- and {len(r['open']) - SHOW_OPEN} more in `{r['tasks']}`")
+    if view:
+        out += [
+            "",
+            "### Lists",
+            "",
+            "| Lane | List | In progress | Open items | Drift |",
+            "|---|---|---|---|---|",
+        ]
+        for r, active, count, drift in view["lanes"]:
+            out.append(
+                f"| `{r['window']}` | `{r['list']}` | {active or 'none'} | {count} | {drift} |"
+            )
+        if view["yours"]:
+            out += ["", "### Yours on the lists", ""]
+            out += [
+                f"- `{name}`: {it['label']}" + (f" (`{it['wt']}`)" if it["wt"] else "")
+                for name, it in view["yours"]
+            ]
     out.append(END)
     return "\n".join(out)
 
@@ -273,9 +376,10 @@ def once(force=False):
     for name, cfg in config().items():
         st = load_state(name)
         rows = lanes(cfg.get("tmux_session", name))
-        sig = signature(rows)
+        view = lists_view(cfg.get("tmux_session", name))
+        sig = signature(rows) + view["sig"]
         if sig != st.get("sig") or force:
-            if write_section(cfg["note"], render(rows)):
+            if write_section(cfg["note"], render(rows, view)):
                 st["pending"] = True
                 log(f"{name} feature tasks section rebuilt ({len(rows)} lanes)")
             st["sig"] = sig
@@ -309,7 +413,8 @@ def loop(seconds):
 def main():
     args = sys.argv[1:]
     if args[:1] == ["--print"] and len(args) > 1:
-        print(render(lanes(args[1])))
+        rows = lanes(args[1])
+        print(render(rows, lists_view(args[1])))
     elif args[:1] == ["--once"]:
         once(force="--force" in args)
     elif args[:1] == ["--loop"]:
