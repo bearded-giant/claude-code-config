@@ -269,7 +269,7 @@ def sweep(cfg, now=None):
             continue
         if st or int(ctx) >= cfg["below"] or state != "ready":
             continue
-        if now - at < cfg["idle_seconds"] or not idle(pane):
+        if now - at < cfg["idle_seconds"] or not idle(pane) or background(pane):
             continue
         save_state(
             sid,

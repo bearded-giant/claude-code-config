@@ -176,6 +176,17 @@ def test_box_empty_reads_the_prompt_box():
     assert not mod.box_empty("no claude here\n$ ")
 
 
+def test_sweep_leaves_a_pane_with_a_background_task():
+    now = time.time()
+    reset(
+        list=f"slayer\t%2\ts2\t11\tready\t{now - 120}",
+        screen=IDLE_SCREEN + "  ⏵⏵ bypass permissions on · 1 shell, 1 monitor\n",
+        **{"@claude_state": "ready"},
+    )
+    mod.sweep(mod.config(), now=now)
+    assert not sent
+
+
 def test_sweep_types_wrap_into_a_low_idle_pane():
     now = time.time()
     reset(list=f"slayer\t%2\ts2\t11\tready\t{now - 120}", **{"@claude_state": "ready"})
