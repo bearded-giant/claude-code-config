@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Stop hook: block a final report once when its open-edges list still holds
 work the session could do itself (CLAUDE.md `### Proactive execution` triage),
-or a question parked in doit or a doc instead of asked (`### Strategy visibility`).
+or a question parked in doit or a doc instead of asked (`### Strategy visibility`),
+or a step that points back at an earlier message instead of restating it
+(`### Risk Before Report`).
 
 Reads the last assistant turn from the transcript, finds "Open edges" /
 "Not done" / "Open questions" sections plus GATE/LIMIT/SEQUENCE items anywhere,
@@ -73,6 +75,16 @@ GATE_MARKER = re.compile(
 UNSHIPPED = re.compile(
     r"\b(?:until|unless|once|when|after) you say [\"“']?ship\b"
     r"|\bwaits? (?:on|for) (?:your |a )?[\"“']?ship it\b",
+    re.IGNORECASE,
+)
+# earlier turns scroll away and a resumed session never sees them, so a step must carry its own command
+BACKREF = re.compile(
+    r"\b(?:my|our)\s+(?:earlier|previous|prior|last|first)\s+"
+    r"(?:message|reply|answer|turn|response|report|note)s?\b"
+    r"|\b(?:from|in|see)\s+(?:the\s+)?(?:earlier|previous|prior)\s+(?:message|reply|answer|turn|response)s?\b"
+    r"|\bearlier\s+in\s+(?:this|the|our)\s+(?:chat|conversation|session|thread)\b"
+    r"|\bas\s+I\s+(?:said|listed|noted|gave|wrote|described|showed|outlined)\s+(?:earlier|before|previously)\b"
+    r"|\b(?:steps|commands?|instructions|checklist)\s+(?:I\s+(?:gave|listed|wrote)\s+)?(?:earlier|previously|before)\b",
     re.IGNORECASE,
 )
 
@@ -223,6 +235,11 @@ def findings(text, ask=True):
                 break
     if ask and not any(tag == "UNASKED" for tag, _ in found):
         found.extend(("UNASKED", _quote(c)) for c in parked_clauses(text))
+    found.extend(
+        ("BACKREF", _quote(c.strip()))
+        for c in CLAUSE.split(FENCE.sub("", text))
+        if BACKREF.search(CODE.sub("", c))
+    )
     return found
 
 
@@ -231,7 +248,7 @@ def reason(found):
     lines = [
         f"open_edges_gate: {len(found)} report item(s) need work before this report."
     ]
-    if tags - {"UNASKED"}:
+    if tags - {"UNASKED", "BACKREF"}:
         lines.append(
             "CLOSE/VERIFY shapes are not gates (CLAUDE.md ### Proactive execution). For each: "
             "do it now (fix / run the check / commit+push / run ship-it / remove the hazard), or rewrite it as a "
@@ -247,6 +264,13 @@ def reason(found):
             "item and Open Questions entry written for it, drop the line. `Decide later`: keep "
             "or write the Open Questions entry + `decision` item, list it as "
             "`deferred by you: <list> #N (<label>)`."
+        )
+    if "BACKREF" in tags:
+        lines.append(
+            "BACKREF items point the user at an earlier message for a step they must take. Earlier "
+            "turns scroll away and a resumed session never sees them (CLAUDE.md ### Risk Before "
+            "Report). Restate the command or steps inline where the step is named, shortened if "
+            "long: `Run the exit check on Wild Earth: <command or steps>`."
         )
     lines.append("Then send the report again.")
     lines.extend(f"  - [{tag}] {quote}" for tag, quote in found)

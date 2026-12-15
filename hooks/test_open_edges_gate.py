@@ -146,6 +146,21 @@ LIMIT_PARKED = """Open edges
 """
 
 
+# user-reported: a step that points back at an earlier turn, lost once that turn scrolls away
+BACKREF_REPORT = """ai-reports#243 is ready but held as a draft.
+
+Next:
+1. Run the exit check from my earlier message, on Wild Earth in the Slayer chat.
+2. Rerun the smoke with the commands I gave earlier.
+3. The flows are listed earlier in this conversation.
+"""
+
+SAME_MESSAGE_REFS = """Next:
+1. Run the exit check on Wild Earth: add your address in the Slayer chat, confirm it, then save a daily report.
+2. The table above lists each flow; `see my earlier message` in code is a quote, not a pointer.
+"""
+
+
 def tags(text):
     return [t for t, _ in mod.findings(text)]
 
@@ -198,6 +213,9 @@ def main():
     assert tags(DEFERRED_HEADER) == [], tags(DEFERRED_HEADER)
     assert tags(CODE_QUESTION) == [], tags(CODE_QUESTION)
     assert tags(NOT_QUESTIONS) == [], tags(NOT_QUESTIONS)
+    assert tags(BACKREF_REPORT) == ["BACKREF"] * 3, tags(BACKREF_REPORT)
+    assert "from my earlier message" in mod.findings(BACKREF_REPORT)[0][1]
+    assert tags(SAME_MESSAGE_REFS) == [], tags(SAME_MESSAGE_REFS)
     assert tags(UNSHIPPED) == ["SHIP", "SHIP"], tags(UNSHIPPED)
     assert [t for t, _ in mod.findings(UNSHIPPED, ask=False)] == ["SHIP", "SHIP"]
     assert tags(LIMIT_PARKED) == ["UNASKED"] * 3, tags(LIMIT_PARKED)

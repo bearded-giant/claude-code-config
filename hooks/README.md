@@ -77,6 +77,8 @@ Mechanical half of CLAUDE.md `### Proactive execution` report-time triage. Reads
 
 It also blocks on `UNASKED`: a question parked instead of asked (CLAUDE.md `### Strategy visibility`, ask never park). It scans `Open questions` / `Decisions for you` sections and every `GATE` / `LIMIT` / `SEQUENCE` item, even outside a section, for a question mark, `non-blocking`, `your call`, `whether to`, `until you say` (not `"ship it"`), `say "X" and`, or a decision item or mirror. It also scans the whole message for prose like `three non-blocking decision mirrors`. An item marked `deferred` or `Decide later` passes, as does a clause about a settled decision (`resolved`, `answered`, `closed`). The reason tells the model to ask each one via AskUserQuestion with `Decide later` last. The question check skips while `/auto` is on (`hooks/auto_mode.py` state), since a run asks nothing mid-run. A section ends at a heading, a bold label line, a short capitalized label line (`Done`, `Work performed:`), or after 60 lines.
 
+It also blocks on `BACKREF`: a step that points the user at an earlier turn (`my earlier message`, `from the previous reply`, `earlier in this conversation`, `the commands I gave earlier`, `as I listed before`), anywhere in the message outside code, since that turn scrolls away and a resumed session never sees it. The reason tells the model to restate the command or steps inline. A pointer within the same message (`the table above`) passes, and BACKREF runs in `/auto` too.
+
 Skips when `stop_hook_active` is true, so a report blocked once goes through on the second stop. `OPEN_EDGES_GATE=off` in the environment disables it. Tests: `python3 hooks/test_open_edges_gate.py`.
 
 ## doit_ref_gate.py
