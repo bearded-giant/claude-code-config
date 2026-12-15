@@ -45,8 +45,8 @@ def config():
         "below": int(cfg.get("below", 20)),
         "idle_seconds": int(cfg.get("idle_seconds", 60)),
         "team_label": cfg.get("team_label", "rc-team"),
-        "team_max_5h": int(cfg.get("team_max_5h", 80)),
-        "team_max_7d": int(cfg.get("team_max_7d", 90)),
+        "team_max_5h": int(cfg.get("team_max_5h", 70)),
+        "team_max_7d": int(cfg.get("team_max_7d", 85)),
         "usage_max_age": int(cfg.get("usage_max_age", 900)),
     }
 
