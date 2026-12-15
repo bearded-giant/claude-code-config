@@ -6,7 +6,14 @@
     "slug": "slayer-lanes-tracker-note",
     "url": "https://artifacts.beardedgiant.tools/a/slayer-lanes-tracker-note",
     "collection": "97b25a48-49d4-4529-9489-e51e073c5cdb",
-    "eyebrow": "Slayer · Lane tracker",
-    "min_publish_gap": 300
+    "eyebrow": "Slayer \u00b7 Lane tracker",
+    "min_publish_gap": 300,
+    "repos": [
+      {
+        "slug": "RechargePayments/ai-reports",
+        "checkout": "/Users/bryan/dev/ai/ai-reports-wt/main",
+        "healthz": "https://slayer.recharge-ai.app/healthz"
+      }
+    ]
   }
 }

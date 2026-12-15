@@ -102,7 +102,9 @@ def test_once_publishes_on_change_and_respects_the_gap():
     mod.config = lambda: {"s": {"note": str(note), "min_publish_gap": 300}}
     mod.lanes = lambda session: rows
     mod.publish = lambda name, cfg: published.append(name) or True
-    mod.lists_view = lambda session: {"lanes": [], "yours": [], "sig": ""}
+    mod.lists_view = lambda session: {"sessions": [], "yours": [], "sig": ""}
+    mod.facts = lambda cfg, panes: {"prod": [], "open": [], "merged": [], "sig": ""}
+    mod.panes = lambda session: []
     mod.once()
     assert published == ["s"]
     rows[0]["mtime"] = 2.0
@@ -133,28 +135,82 @@ def test_parse_items_reads_status_tags_and_owner():
     assert not items[1]["claude"] and items[1]["wt"] == "sources"
 
 
-def test_render_shows_lists_drift_and_yours():
+def test_render_shows_sessions_prs_and_yours():
     items = mod.parse_items(DOIT)
-    r_dbt = {"window": "dbt wt", "list": "ai-reports", "wt": "dbt-parity"}
-    r_src = {"window": "src wt", "list": "ai-reports", "wt": "sources"}
     view = {
-        "lanes": [
-            (r_dbt, items[0]["label"], 1, ""),
-            (r_src, "", 2, "nothing in progress"),
+        "sessions": [
+            {
+                "window": "dbt wt",
+                "wt": "dbt-parity",
+                "state": "ready",
+                "ctx": "49",
+                "active": items[0]["label"],
+                "count": 1,
+            },
+            {
+                "window": "src wt",
+                "wt": "sources",
+                "state": "busy",
+                "ctx": "12",
+                "active": "",
+                "count": 2,
+            },
         ],
         "yours": [("ai-reports", items[1])],
         "sig": "x",
     }
-    text = mod.render([], view)
+    fx = {
+        "prod": [("ai-reports", "v0.1.224")],
+        "open": [
+            {
+                "ref": "ai-reports#292",
+                "url": "u",
+                "title": "T7 PR 2",
+                "lane": "mcp wt",
+                "state": "draft, dirty",
+                "updated": "12-15 14:10",
+            }
+        ],
+        "merged": [
+            {
+                "ref": "ai-reports#293",
+                "url": "u",
+                "title": "lanes",
+                "merged": "12-15 14:15",
+                "release": "",
+            }
+        ],
+        "sig": "y",
+    }
+    text = mod.render([], view, fx)
+    assert "Production: `ai-reports` runs `v0.1.224`." in text
     assert (
-        "| `dbt wt` | `ai-reports` | claude: [build] 258. build P5 records | 1 |  |"
+        "| `dbt wt` | `dbt-parity` | ready | 49 | claude: [build] 258. build P5 records | 1 |"
         in text
     )
-    assert "| `src wt` | `ai-reports` | none | 2 | nothing in progress |" in text
+    assert "| `src wt` | `sources` | busy | 12 | none | 2 |" in text
+    assert (
+        "| [ai-reports#292](u) T7 PR 2 | `mcp wt` | draft, dirty | 12-15 14:10 |"
+        in text
+    )
+    assert "| [ai-reports#293](u) lanes | 12-15 14:15 | not released yet |" in text
     assert (
         "- `ai-reports`: [gate] 205. Sources page: Gorgias reconnect (`sources`)"
         in text
     )
+
+
+def test_branch_windows_maps_a_branch_to_its_pane():
+    out = "worktree /w/main\nHEAD 1\nbranch refs/heads/main\n\nworktree /w/lane\nHEAD 2\nbranch refs/heads/lane\n"
+    saved = mod.run
+    mod.run = lambda *a, **k: (0, out)
+    try:
+        got = mod.branch_windows(
+            "/w/main", [{"window": "lane wt", "path": "/w/lane/sub"}]
+        )
+    finally:
+        mod.run = saved
+    assert got == {"main": "main", "lane": "lane wt"}
 
 
 def main():

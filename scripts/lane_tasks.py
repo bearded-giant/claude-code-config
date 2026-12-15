@@ -20,7 +20,10 @@ BOX = re.compile(r"^(\s*)- \[([ xX])\] (.*)$")
 ITEM = re.compile(r"^\[([ ~])\] (.*?)\s*\[id:([^\]]+)\]\s*$")
 TAG = re.compile(r"\s*\[(wt|feat):([^\]]*)\]")
 LIST_TTL = 60
+FACTS_TTL = 60
 _lists_cache: dict = {}
+_facts_cache: dict = {}
+_tag_cache: dict = {}
 SHOW_OPEN = 6
 
 
@@ -158,31 +161,155 @@ def list_items(name, now=None):
 
 
 def lists_view(session):
-    view = {"lanes": [], "yours": [], "sig": ""}
+    view = {"sessions": [], "yours": [], "sig": ""}
     p_ = prime()
-    seen, sigs, lists_seen = set(), [], set()
+    by_root, sigs, lists_seen = {}, [], set()
     for pane in panes(session):
         root = p_.git_root(pane["path"])
-        if not root or root in seen:
+        if not root:
             continue
-        seen.add(root)
-        found = feature_of(pane["path"])
-        feature = found[1] if found else ""
-        name, wt = p_.list_name(root), p_.worktree_name(root)
-        items, sig = list_items(name)
-        if name not in lists_seen:
-            lists_seen.add(name)
-            sigs.append(sig)
-            view["yours"] += [(name, it) for it in items if not it["claude"]]
-        mine = [
-            it for it in items if it["wt"] == wt or (feature and it["feat"] == feature)
-        ]
-        active = "; ".join(it["label"] for it in mine if it["active"])
-        drift = "nothing in progress" if mine and not active else ""
-        row = {"window": pane["window"], "list": name, "wt": wt}
-        view["lanes"].append((row, active, len(mine), drift))
+        if root not in by_root:
+            found = feature_of(pane["path"])
+            feature = found[1] if found else ""
+            name, wt = p_.list_name(root), p_.worktree_name(root)
+            items, sig = list_items(name)
+            if name not in lists_seen:
+                lists_seen.add(name)
+                sigs.append(sig)
+                view["yours"] += [(name, it) for it in items if not it["claude"]]
+            mine = [
+                it
+                for it in items
+                if it["wt"] == wt or (feature and it["feat"] == feature)
+            ]
+            active = "; ".join(it["label"] for it in mine if it["active"])
+            by_root[root] = {
+                "list": name,
+                "wt": wt,
+                "active": active,
+                "count": len(mine),
+            }
+        view["sessions"].append({**pane, **by_root[root]})
     view["sig"] = "".join(sigs)
     return view
+
+
+def local_time(iso):
+    from datetime import datetime  # pylint: disable=import-outside-toplevel
+
+    try:
+        utc = iso.replace("Z", "+00:00")
+        return datetime.fromisoformat(utc).astimezone().strftime("%m-%d %H:%M")
+    except (AttributeError, ValueError):
+        return ""
+
+
+def release_of(checkout, sha):
+    if not sha:
+        return ""
+    if sha in _tag_cache:
+        return _tag_cache[sha]
+    _, out = run("git", "-C", checkout, "tag", "--contains", sha, "--sort=v:refname")
+    tag = out.splitlines()[0] if out and not out.startswith("error") else ""
+    if tag:
+        _tag_cache[sha] = tag
+    return tag
+
+
+def branch_windows(checkout, session_panes):
+    _, out = run("git", "-C", checkout, "worktree", "list", "--porcelain")
+    path, by_branch = "", {}
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            path = line[9:]
+        elif line.startswith("branch refs/heads/"):
+            by_branch[line[18:]] = path
+    windows = {}
+    for branch, wt_path in by_branch.items():
+        hit = next(
+            (p["window"] for p in session_panes if p["path"].startswith(wt_path)), ""
+        )
+        windows[branch] = hit or Path(wt_path).name
+    return windows
+
+
+def facts(cfg, session_panes, now=None):
+    now = now or time.time()
+    key = json.dumps(cfg.get("repos", []), sort_keys=True)
+    hit = _facts_cache.get(key)
+    if hit and now - hit[0] < FACTS_TTL:
+        return hit[1]
+    fx: dict = {"prod": [], "open": [], "merged": []}
+    for repo in cfg.get("repos", []):
+        slug, checkout = repo["slug"], repo.get("checkout", "")
+        name = slug.split("/")[-1]
+        if repo.get("healthz"):
+            _, out = run("curl", "-s", "-m", "8", repo["healthz"])
+            try:
+                fx["prod"].append((name, json.loads(out).get("version", "?")))
+            except ValueError:
+                fx["prod"].append((name, "unreachable"))
+        if checkout:
+            run("git", "-C", checkout, "fetch", "-q", "--tags", "origin")
+        windows = branch_windows(checkout, session_panes) if checkout else {}
+        _, out = run(
+            "gh",
+            "pr",
+            "list",
+            "-R",
+            slug,
+            "--state",
+            "open",
+            "--json",
+            "number,title,isDraft,mergeStateStatus,headRefName,updatedAt",
+        )
+        try:
+            for pr in json.loads(out or "[]"):
+                state = ("draft, " if pr["isDraft"] else "") + pr[
+                    "mergeStateStatus"
+                ].lower()
+                fx["open"].append(
+                    {
+                        "ref": f"{name}#{pr['number']}",
+                        "url": f"https://github.com/{slug}/pull/{pr['number']}",
+                        "title": pr["title"],
+                        "lane": windows.get(pr["headRefName"], pr["headRefName"]),
+                        "state": state,
+                        "updated": local_time(pr["updatedAt"]),
+                    }
+                )
+        except (ValueError, KeyError, TypeError):
+            pass
+        _, out = run(
+            "gh",
+            "pr",
+            "list",
+            "-R",
+            slug,
+            "--state",
+            "merged",
+            "--limit",
+            "8",
+            "--json",
+            "number,title,mergedAt,mergeCommit",
+        )
+        try:
+            for pr in json.loads(out or "[]"):
+                sha = (pr.get("mergeCommit") or {}).get("oid", "")
+                fx["merged"].append(
+                    {
+                        "ref": f"{name}#{pr['number']}",
+                        "url": f"https://github.com/{slug}/pull/{pr['number']}",
+                        "title": pr["title"],
+                        "merged": local_time(pr["mergedAt"]),
+                        "release": release_of(checkout, sha) if checkout else "",
+                    }
+                )
+        except (ValueError, KeyError, TypeError):
+            pass
+    fx["sig"] = hashlib.sha1(json.dumps(fx, sort_keys=True).encode()).hexdigest()
+    _facts_cache[key] = (now, fx)
+    return fx
 
 
 def lanes(session):
@@ -208,15 +335,61 @@ def lanes(session):
     return rows
 
 
-def render(rows, view=None):
+def render(rows, view=None, fx=None):
     out = [
         START,
-        "## Feature tasks",
+        "## Now",
         "",
         (
-            "Built from each live lane's `tasks.md`, the record a lane is tracked by, and its doit list; "
-            f"rebuilt when one changes. Read {time.strftime('%H:%M')} ET."
+            "Rebuilt by the overwatch loop from production, GitHub, tmux, each lane's `tasks.md` "
+            f"and its doit list whenever one of them changes. Read {time.strftime('%H:%M')} ET."
         ),
+    ]
+    if fx and fx["prod"]:
+        out += [
+            "",
+            "Production: "
+            + "; ".join(f"`{n}` runs `{v}`" for n, v in fx["prod"])
+            + ".",
+        ]
+    if view and view["sessions"]:
+        out += [
+            "",
+            "### Sessions",
+            "",
+            "| Window | Worktree | State | Context left | In progress (doit) | Open items |",
+            "|---|---|---|---|---|---|",
+        ]
+        for r in view["sessions"]:
+            active = r["active"] or ("none" if r["count"] else "")
+            out.append(
+                f"| `{r['window']}` | `{r['wt']}` | {r['state']} | {r['ctx']} | {active} | {r['count']} |"
+            )
+    if fx:
+        out += ["", "### Open PRs", ""]
+        if fx["open"]:
+            out += ["| PR | Lane | State | Updated |", "|---|---|---|---|"]
+            out += [
+                f"| [{p['ref']}]({p['url']}) {p['title']} | `{p['lane']}` | {p['state']} | {p['updated']} |"
+                for p in fx["open"]
+            ]
+        else:
+            out.append("None.")
+        if fx["merged"]:
+            out += [
+                "",
+                "### Merged lately",
+                "",
+                "| PR | Merged | Release |",
+                "|---|---|---|",
+            ]
+            out += [
+                f"| [{p['ref']}]({p['url']}) {p['title']} | {p['merged']} | {p['release'] or 'not released yet'} |"
+                for p in fx["merged"]
+            ]
+    out += [
+        "",
+        "### Feature tasks",
         "",
         "| Lane | Feature | Done | Open | Last change |",
         "|---|---|---|---|---|",
@@ -233,24 +406,12 @@ def render(rows, view=None):
         out += [f"- {t}" for t in r["open"][:SHOW_OPEN]]
         if len(r["open"]) > SHOW_OPEN:
             out.append(f"- and {len(r['open']) - SHOW_OPEN} more in `{r['tasks']}`")
-    if view:
+    if view and view["yours"]:
+        out += ["", "### Yours on the lists", ""]
         out += [
-            "",
-            "### Lists",
-            "",
-            "| Lane | List | In progress | Open items | Drift |",
-            "|---|---|---|---|---|",
+            f"- `{name}`: {it['label']}" + (f" (`{it['wt']}`)" if it["wt"] else "")
+            for name, it in view["yours"]
         ]
-        for r, active, count, drift in view["lanes"]:
-            out.append(
-                f"| `{r['window']}` | `{r['list']}` | {active or 'none'} | {count} | {drift} |"
-            )
-        if view["yours"]:
-            out += ["", "### Yours on the lists", ""]
-            out += [
-                f"- `{name}`: {it['label']}" + (f" (`{it['wt']}`)" if it["wt"] else "")
-                for name, it in view["yours"]
-            ]
     out.append(END)
     return "\n".join(out)
 
@@ -339,7 +500,7 @@ def publish(name, cfg):
                 "--rev",
                 str(rev),
                 "--log",
-                "feature tasks section rebuilt from the lanes' tasks.md",
+                "Now section rebuilt by the overwatch loop",
             ],
             None,
         ),
@@ -372,14 +533,23 @@ def signature(rows):
     return hashlib.sha1(raw.encode()).hexdigest()
 
 
+def sessions_sig(view):
+    raw = json.dumps(
+        [(r["window"], r["state"], r["active"], r["count"]) for r in view["sessions"]]
+    )
+    return hashlib.sha1(raw.encode()).hexdigest()
+
+
 def once(force=False):
     for name, cfg in config().items():
         st = load_state(name)
         rows = lanes(cfg.get("tmux_session", name))
-        view = lists_view(cfg.get("tmux_session", name))
-        sig = signature(rows) + view["sig"]
+        session = cfg.get("tmux_session", name)
+        view = lists_view(session)
+        fx = facts(cfg, panes(session))
+        sig = signature(rows) + view["sig"] + fx["sig"] + sessions_sig(view)
         if sig != st.get("sig") or force:
-            if write_section(cfg["note"], render(rows, view)):
+            if write_section(cfg["note"], render(rows, view, fx)):
                 st["pending"] = True
                 log(f"{name} feature tasks section rebuilt ({len(rows)} lanes)")
             st["sig"] = sig
@@ -414,7 +584,10 @@ def main():
     args = sys.argv[1:]
     if args[:1] == ["--print"] and len(args) > 1:
         rows = lanes(args[1])
-        print(render(rows, lists_view(args[1])))
+        cfg = next(
+            (c for c in config().values() if c.get("tmux_session") == args[1]), {}
+        )
+        print(render(rows, lists_view(args[1]), facts(cfg, panes(args[1]))))
     elif args[:1] == ["--once"]:
         once(force="--force" in args)
     elif args[:1] == ["--loop"]:
