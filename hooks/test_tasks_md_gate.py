@@ -1,0 +1,219 @@
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import redirect_stdout
+from pathlib import Path
+from typing import Any
+
+
+def load(name) -> Any:
+    spec = importlib.util.spec_from_file_location(
+        name, Path(__file__).with_name(f"{name}.py")
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+mod = load("tasks_md_gate")
+TMP = Path(tempfile.mkdtemp())
+cfg = TMP / "context_reset.json"
+cfg.write_text(json.dumps({"tmux_sessions": ["slayer"]}))
+mod.CONFIG = cfg
+SESSION = {"name": "slayer"}
+real_run = subprocess.run
+
+
+def fake_run(args, **kw):
+    if args[:2] == ["tmux", "display"]:
+        return subprocess.CompletedProcess(args, 0, SESSION["name"] + "\n", "")
+    return real_run(args, **kw)
+
+
+mod.subprocess.run = fake_run
+
+
+def repo(branch="lane"):
+    root = Path(tempfile.mkdtemp(dir=TMP))
+    real_run(["git", "init", "-q", "-b", branch, str(root)], check=True)
+    feats = root / ".giantmem" / "features"
+    (feats / "lane").mkdir(parents=True)
+    (feats / "features.json").write_text(
+        json.dumps(
+            {
+                "lane": {"status": "in_progress", "branch": branch},
+                "old": {"status": "complete"},
+            }
+        )
+    )
+    tasks = feats / "lane" / "tasks.md"
+    tasks.write_text("- [ ] 1.1 build\n")
+    old = time.time() - 3600
+    os.utime(tasks, (old, old))
+    return root, tasks
+
+
+def transcript(commands, prompt_at):
+    path = TMP / f"t{time.time_ns()}.jsonl"
+    rows = [
+        {
+            "type": "user",
+            "timestamp": "2026-12-15T10:00:00Z",
+            "message": {"content": "earlier"},
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "name": "Bash",
+                        "input": {"command": "git commit -m old"},
+                    }
+                ]
+            },
+        },
+        {"type": "user", "timestamp": prompt_at, "message": {"content": "ship it"}},
+    ]
+    for cmd in commands:
+        rows.append(
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}
+                    ]
+                },
+            }
+        )
+        rows.append(
+            {
+                "type": "user",
+                "message": {"content": [{"type": "tool_result", "content": "ok"}]},
+            }
+        )
+    path.write_text("\n".join(json.dumps(r) for r in rows))
+    return str(path)
+
+
+def now_iso(offset=0):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + offset))
+
+
+def run_hook(payload):
+    os.environ["TMUX_PANE"] = "%1"
+    os.environ["CLAUDE_CODE_ENTRYPOINT"] = "cli"
+    os.environ.pop("TASKS_MD_GATE", None)
+    sys.stdin = io.StringIO(json.dumps(payload))
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        mod.main()
+    out = buf.getvalue().strip()
+    return json.loads(out) if out else None
+
+
+def test_shipping_without_a_tasks_update_blocks():
+    root, tasks = repo()
+    out = run_hook(
+        {
+            "cwd": str(root),
+            "transcript_path": transcript(
+                ["git commit -m x", "git push"], now_iso(-60)
+            ),
+        }
+    )
+    assert out is not None and out["decision"] == "block"
+    assert str(tasks) in out["reason"] and "git commit" in out["reason"]
+
+
+def test_tasks_touched_this_turn_passes():
+    root, tasks = repo()
+    tasks.touch()
+    assert (
+        run_hook(
+            {
+                "cwd": str(root),
+                "transcript_path": transcript(["gh pr create --fill"], now_iso(-60)),
+            }
+        )
+        is None
+    )
+
+
+def test_a_turn_that_ships_nothing_passes():
+    root, _ = repo()
+    assert (
+        run_hook(
+            {
+                "cwd": str(root),
+                "transcript_path": transcript(["git status"], now_iso(-60)),
+            }
+        )
+        is None
+    )
+
+
+def test_an_earlier_turns_commit_does_not_count():
+    root, _ = repo()
+    assert (
+        run_hook({"cwd": str(root), "transcript_path": transcript([], now_iso(-60))})
+        is None
+    )
+
+
+def test_other_tmux_session_and_retry_and_bypass_pass():
+    root, _ = repo()
+    t = transcript(["git commit -m x"], now_iso(-60))
+    SESSION["name"] = "work"
+    assert run_hook({"cwd": str(root), "transcript_path": t}) is None
+    SESSION["name"] = "slayer"
+    assert (
+        run_hook({"cwd": str(root), "transcript_path": t, "stop_hook_active": True})
+        is None
+    )
+    os.environ["TASKS_MD_GATE"] = "off"
+    sys.stdin = io.StringIO(json.dumps({"cwd": str(root), "transcript_path": t}))
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        mod.main()
+    assert buf.getvalue() == ""
+
+
+def test_no_feature_on_the_branch_passes():
+    root, _ = repo(branch="lane")
+    real_run(["git", "-C", str(root), "checkout", "-q", "-b", "other"], check=True)
+    feats = root / ".giantmem" / "features" / "features.json"
+    feats.write_text(
+        json.dumps(
+            {
+                "lane": {"status": "in_progress", "branch": "lane"},
+                "b": {"status": "in_progress", "branch": "b"},
+            }
+        )
+    )
+    assert (
+        run_hook(
+            {
+                "cwd": str(root),
+                "transcript_path": transcript(["git push"], now_iso(-60)),
+            }
+        )
+        is None
+    )
+
+
+def main():
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            fn()
+    print("ok")
+
+
+if __name__ == "__main__":
+    main()
