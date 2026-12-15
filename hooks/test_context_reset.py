@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import time
+import types
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
@@ -42,7 +43,11 @@ notes: list = []
 def fake_tmux(*args, data=None):  # pylint: disable=unused-argument
     del data
     if args[0] == "display":
-        return panes.get("session", "slayer")
+        return {
+            "#S": panes.get("session", "slayer"),
+            "#{pane_current_command}": panes.get("cmd", "bash"),
+            "#{pane_current_path}": panes.get("path", "/w/lane dir"),
+        }.get(args[-1], "")
     if args[0] == "show-option":
         return panes.get(args[-1], "")
     if args[0] == "capture-pane":
@@ -58,6 +63,23 @@ def fake_tmux(*args, data=None):  # pylint: disable=unused-argument
 mod.tmux = fake_tmux
 mod.spawn_fresh = lambda *a: spawned.append(a)
 mod.notify = notes.append
+mod.time = types.SimpleNamespace(
+    time=time.time, sleep=lambda _s: None, strftime=time.strftime
+)
+mod.USAGE = Path(TMP) / "usage.json"
+roots: list = [4242]
+exited: list = [True]
+mod.claude_under_shell = lambda _pane: roots[0]
+mod.alive = lambda _pid: not exited[0]
+
+
+def usage(age=0, **team):
+    org = {"id": "t", "label": "rc-team"}
+    org.update(team)
+    mod.USAGE.write_text(
+        json.dumps({"orgs": [{"id": "e", "label": "rc-inc"}, org]}), encoding="utf-8"
+    )
+    os.utime(mod.USAGE, (time.time() - age, time.time() - age))
 
 
 def reset(**opts):
@@ -233,6 +255,74 @@ def test_sweep_waits_out_a_fresh_idle_and_skips_handled_sessions():
     panes["list"] = f"slayer\t%2\ts2\t11\tready\t{now - 120}"
     mod.sweep(mod.config(), now=now)
     assert not sent
+
+
+def test_launcher_takes_team_while_it_has_room():
+    cfg = mod.config()
+    usage(five_hour={"used_pct": 10}, seven_day={"used_pct": 40})
+    assert mod.launcher("o", cfg)[0] == "clco"
+    assert mod.launcher("f", cfg)[0] == "clcf"
+    assert mod.launcher("", cfg)[0] == "clco"
+
+
+def test_launcher_moves_to_enterprise_when_team_runs_low():
+    cfg = mod.config()
+    usage(five_hour={"used_pct": 0}, seven_day={"used_pct": 97})
+    assert mod.launcher("o", cfg) == ("clcoe", "team 7d at 97%")
+    usage(five_hour={"used_pct": 85}, seven_day={"used_pct": 10})
+    assert mod.launcher("f", cfg)[0] == "clcfe"
+    usage(
+        five_hour={"used_pct": 5},
+        seven_day={"used_pct": 50},
+        models={"Fable": {"used_pct": 95}},
+    )
+    assert mod.launcher("f", cfg)[0] == "clcfe"
+    assert mod.launcher("o", cfg)[0] == "clco"
+
+
+def test_launcher_without_fresh_usage_takes_enterprise():
+    cfg = mod.config()
+    usage(age=3600, five_hour={"used_pct": 0}, seven_day={"used_pct": 0})
+    assert mod.launcher("o", cfg)[0] == "clcoe"
+    mod.USAGE.unlink()
+    assert mod.launcher("o", cfg) == ("clcoe", "no usage cache")
+
+
+def test_reset_exits_and_relaunches_with_bypass():
+    reset(**{"@claude_state": "ready", "@claude_model": "o"})
+    usage(five_hour={"used_pct": 0}, seven_day={"used_pct": 97})
+    h = handoff(prompt="Resume lane X.")
+    mod.save_state("s1", {"phase": "fresh", "since": time.time()})
+    mod.fresh("%1", h, str(time.time()), "s1")
+    assert sent[:2] == ["/exit", "Enter"]
+    assert sent[2].startswith(
+        "cd '/w/lane dir' && clcoe --permission-mode bypassPermissions"
+    )
+    assert sent[3] == "Enter"
+    prompt_file = Path(os.environ["CONTEXT_RESET_STATE"]) / "s1.prompt"
+    assert prompt_file.read_text(encoding="utf-8") == "Resume lane X."
+    assert mod.load_state("s1")["launched"] == "clcoe"
+
+
+def test_reset_waits_for_claude_to_exit_before_relaunching():
+    reset(**{"@claude_state": "ready", "@claude_model": "o"})
+    exited[0] = False
+    mod.EXIT_WAIT, wait = 0, mod.EXIT_WAIT
+    try:
+        mod.fresh("%1", handoff(), str(time.time()), "s1")
+    finally:
+        mod.EXIT_WAIT = wait
+        exited[0] = True
+    assert sent == ["/exit", "Enter"] and notes
+
+
+def test_reset_clears_in_place_when_claude_is_the_pane_root():
+    reset(**{"@claude_state": "ready", "@claude_model": "o"})
+    roots[0] = None
+    mod.fresh("%1", handoff(), str(time.time()), "s1")
+    roots[0] = 4242
+    assert sent[:2] == ["/clear", "Enter"] and sent[-1] == "Enter"
+    assert mod.load_state("s1")["phase"] == "done"
 
 
 def main():

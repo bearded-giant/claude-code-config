@@ -3,6 +3,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -14,8 +15,14 @@ STATE = Path(
     os.environ.get("CONTEXT_RESET_STATE")
     or Path.home() / ".local" / "state" / "claude-context-reset"
 )
+USAGE = Path.home() / ".cache" / "claude-usage" / "cache.json"
 SAFE = re.compile(r"safe to exit:\s*(yes|no)\b", re.IGNORECASE)
 BACKGROUND_WAIT = 600
+EXIT_WAIT = 90
+SHELLS = {"bash", "zsh", "sh", "fish"}
+VERSION = re.compile(r"^\d+\.\d+\.\d+$")
+ALIASES = {"o": "clco", "f": "clcf", "s": "clcs"}
+MODEL_NAMES = {"o": "Opus", "f": "Fable", "s": "Sonnet"}
 HANDOFF = re.compile(r"(/[^\s`'\"<>()]+/handoffs/[^\s`'\"<>()]+\.md)")
 RULE = re.compile(r"^─{3,}")
 EMPTY_BOX = re.compile(r"^❯[\s ]*$")
@@ -23,8 +30,8 @@ BACKGROUND = re.compile(r"background task|\b\d+ shells?\b|\b\d+ monitors?\b")
 REASON = (
     "Context is {ctx} points from auto-compact. Run the wrap skill now (Skill tool, "
     "skill `wrap`): write this work's handoff with `status: ready` and a `## Paste prompt`, "
-    "and end with its `safe to exit:` line. After you stop, this pane is cleared and "
-    "the handoff's paste prompt starts the next session here."
+    "and end with its `safe to exit:` line. After you stop, this session exits and "
+    "a new one starts in this pane from the handoff's paste prompt."
 )
 
 
@@ -37,6 +44,10 @@ def config():
         "tmux_sessions": cfg.get("tmux_sessions") or [],
         "below": int(cfg.get("below", 20)),
         "idle_seconds": int(cfg.get("idle_seconds", 60)),
+        "team_label": cfg.get("team_label", "rc-team"),
+        "team_max_5h": int(cfg.get("team_max_5h", 80)),
+        "team_max_7d": int(cfg.get("team_max_7d", 90)),
+        "usage_max_age": int(cfg.get("usage_max_age", 900)),
     }
 
 
@@ -235,6 +246,129 @@ def stall(sid, st, msg):
     notify(msg)
 
 
+def team_room(model, cfg, now=None):
+    now = now or time.time()
+    try:
+        data = json.loads(USAGE.read_text(encoding="utf-8"))
+        age = now - USAGE.stat().st_mtime
+    except (OSError, ValueError):
+        return False, "no usage cache"
+    if age > cfg["usage_max_age"]:
+        return False, f"usage cache {int(age)}s old"
+    org = next(
+        (o for o in data.get("orgs", []) if o.get("label") == cfg["team_label"]),
+        None,
+    )
+    if not org:
+        return False, "no team usage in cache"
+    checks = [
+        ("5h", org.get("five_hour"), cfg["team_max_5h"]),
+        ("7d", org.get("seven_day"), cfg["team_max_7d"]),
+    ]
+    name = MODEL_NAMES.get(model)
+    if name:
+        checks.append(
+            (f"{name} 7d", (org.get("models") or {}).get(name), cfg["team_max_7d"])
+        )
+    for label, window, cap in checks:
+        used = (window or {}).get("used_pct")
+        if used is not None and used >= cap:
+            return False, f"team {label} at {used}%"
+    return True, "team has room"
+
+
+def launcher(model, cfg):
+    team, why = team_room(model, cfg)
+    return ALIASES.get(model, "clco") + ("" if team else "e"), why
+
+
+def run(*cmd):
+    try:
+        return subprocess.run(
+            cmd, capture_output=True, text=True, timeout=5, check=False
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def comm(pid):
+    return Path(run("ps", "-o", "comm=", "-p", str(pid)).lstrip("-")).name
+
+
+def claude_under_shell(pane):
+    root = tmux("display", "-p", "-t", pane, "#{pane_pid}")
+    if not root.isdigit() or comm(root) not in SHELLS:
+        return None
+    # pgrep skips its own ancestors, so a reset run from inside a session misses it
+    for line in run("ps", "-A", "-o", "pid=,ppid=,comm=").splitlines():
+        pid, ppid, name = (line.split(None, 2) + ["", ""])[:3]
+        name = Path(name.lstrip("-")).name
+        if ppid == root and (name == "claude" or VERSION.match(name)):
+            return int(pid)
+    return None
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def wait_gone(pid, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if not alive(pid):
+            return True
+        time.sleep(2)
+    return False
+
+
+def relaunch(pane, handoff, sid, st, pid):
+    path = tmux("display", "-p", "-t", pane, "#{pane_current_path}")
+    alias, why = launcher(
+        tmux("show-option", "-pqv", "-t", pane, "@claude_model"), config()
+    )
+    prompt_file = STATE / f"{sid}.prompt"
+    prompt_file.write_text(paste_prompt(handoff), encoding="utf-8")
+    tmux("send-keys", "-t", pane, "-l", "/exit")
+    time.sleep(0.6)
+    tmux("send-keys", "-t", pane, "Enter")
+    if not wait_gone(pid, EXIT_WAIT):
+        notify(f"{pane}: still in Claude {EXIT_WAIT}s after /exit; not relaunched")
+        return
+    time.sleep(1)
+    cmd = f'{alias} --permission-mode bypassPermissions "$(cat {shlex.quote(str(prompt_file))})"'
+    if path:
+        cmd = f"cd {shlex.quote(path)} && {cmd}"
+    tmux("send-keys", "-t", pane, "-l", cmd)
+    time.sleep(0.3)
+    tmux("send-keys", "-t", pane, "Enter")
+    st.update(phase="done", launched=alias)
+    save_state(sid, st)
+    log(f"{pane} {sid} exited, relaunched with {alias} ({why}) from {handoff}")
+
+
+def clear_in_place(pane, handoff, sid, st):
+    tmux("send-keys", "-t", pane, "-l", "/clear")
+    time.sleep(0.6)
+    tmux("send-keys", "-t", pane, "Enter")
+    time.sleep(4)
+    if not wait_idle(pane, 30):
+        notify(f"{pane}: not idle after /clear; prompt not pasted")
+        return
+    tmux("load-buffer", "-b", "context_reset", "-", data=paste_prompt(handoff))
+    tmux("paste-buffer", "-p", "-d", "-b", "context_reset", "-t", pane)
+    time.sleep(1.5)
+    tmux("send-keys", "-t", pane, "Enter")
+    st["phase"] = "done"
+    save_state(sid, st)
+    log(f"{pane} {sid} cleared and prompted from {handoff}")
+
+
 def fresh(pane, handoff, since, sid):
     st = load_state(sid)
     end = time.time() + BACKGROUND_WAIT
@@ -259,20 +393,12 @@ def fresh(pane, handoff, since, sid):
     if not ready_after(handoff, float(since)):
         notify(f"{pane}: {handoff} is no longer ready; not cleared")
         return
-    tmux("send-keys", "-t", pane, "-l", "/clear")
-    time.sleep(0.6)
-    tmux("send-keys", "-t", pane, "Enter")
-    time.sleep(4)
-    if not wait_idle(pane, 30):
-        notify(f"{pane}: not idle after /clear; prompt not pasted")
-        return
-    tmux("load-buffer", "-b", "context_reset", "-", data=paste_prompt(handoff))
-    tmux("paste-buffer", "-p", "-d", "-b", "context_reset", "-t", pane)
-    time.sleep(1.5)
-    tmux("send-keys", "-t", pane, "Enter")
-    st["phase"] = "done"
-    save_state(sid, st)
-    log(f"{pane} {sid} cleared and prompted from {handoff}")
+    # exiting a pane whose root process is claude would close the pane
+    pid = claude_under_shell(pane)
+    if pid:
+        relaunch(pane, handoff, sid, st, pid)
+    else:
+        clear_in_place(pane, handoff, sid, st)
 
 
 def transcript_of(sid):
