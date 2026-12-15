@@ -148,7 +148,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "in=$(cat); out=$(printf %s \"$in\" | python3 ~/.claude/hooks/dispatch.py --event Stop debug_stop_check open_edges_gate doit_active_gate doit_ref_gate created_links_gate auto_mode tasks_md_gate context_reset); printf %s \"$out\"; case $out in *'\"decision\": \"block\"'*) ;; *) bash ~/.claude/hooks/claude_tmux_state.sh ready; printf %s \"$in\" | bash ~/.claude/hooks/discord_mirror.sh assistant;; esac",
+            "command": "in=$(cat); out=$(printf %s \"$in\" | python3 ~/.claude/hooks/dispatch.py --event Stop debug_stop_check open_edges_gate doit_active_gate doit_ref_gate created_links_gate auto_mode tasks_md_gate lane_doit_gate context_reset); printf %s \"$out\"; case $out in *'\"decision\": \"block\"'*) ;; *) bash ~/.claude/hooks/claude_tmux_state.sh ready; printf %s \"$in\" | bash ~/.claude/hooks/discord_mirror.sh assistant;; esac",
             "timeout": 10
           },
           {
