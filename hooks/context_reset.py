@@ -474,6 +474,9 @@ def main():
     if sys.argv[1:2] == ["--sweep"]:
         sweep(config())
         return
+    if sys.argv[1:2] == ["--launcher"]:
+        print("\t".join(launcher(sys.argv[2] if len(sys.argv) > 2 else "o", config())))
+        return
     try:
         data = json.loads(sys.stdin.read() or "{}")
     except ValueError:

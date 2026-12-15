@@ -288,6 +288,18 @@ def test_launcher_without_fresh_usage_takes_enterprise():
     assert mod.launcher("o", cfg) == ("clcoe", "no usage cache")
 
 
+def test_launcher_flag_prints_alias_and_reason():
+    usage(five_hour={"used_pct": 0}, seven_day={"used_pct": 97})
+    argv, sys.argv = sys.argv, ["context_reset.py", "--launcher", "f"]
+    buf = io.StringIO()
+    try:
+        with redirect_stdout(buf):
+            mod.main()
+    finally:
+        sys.argv = argv
+    assert buf.getvalue() == "clcfe\tteam 7d at 97%\n"
+
+
 def test_reset_exits_and_relaunches_with_bypass():
     reset(**{"@claude_state": "ready", "@claude_model": "o"})
     usage(five_hour={"used_pct": 0}, seven_day={"used_pct": 97})
