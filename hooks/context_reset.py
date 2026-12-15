@@ -14,7 +14,8 @@ STATE = Path(
     os.environ.get("CONTEXT_RESET_STATE")
     or Path.home() / ".local" / "state" / "claude-context-reset"
 )
-SAFE = re.compile(r"safe to exit:\s*(yes|no)", re.IGNORECASE)
+SAFE = re.compile(r"safe to exit:\s*(yes|no)\b", re.IGNORECASE)
+BACKGROUND_WAIT = 600
 HANDOFF = re.compile(r"(/[^\s`'\"<>()]+/handoffs/[^\s`'\"<>()]+\.md)")
 RULE = re.compile(r"^─{3,}")
 EMPTY_BOX = re.compile(r"^❯[\s ]*$")
@@ -196,10 +197,10 @@ def spawn_fresh(pane, handoff, since, sid):
 
 
 def finish(pane, sid, st, text):
-    m = SAFE.search(text or "")
-    if not m:
+    verdicts = SAFE.findall(text or "")
+    if not verdicts:
         return
-    if m.group(1).lower() == "no":
+    if verdicts[-1].lower() == "no":
         st["phase"] = "held"
         save_state(sid, st)
         notify(f"{pane}: wrap ended 'safe to exit: no'; not cleared")
@@ -228,14 +229,33 @@ def wait_idle(pane, seconds):
     return False
 
 
+def stall(sid, st, msg):
+    st["phase"] = "stalled"
+    save_state(sid, st)
+    notify(msg)
+
+
 def fresh(pane, handoff, since, sid):
     st = load_state(sid)
-    if not wait_idle(pane, 300):
-        notify(f"{pane}: never idle after its wrap; not cleared")
-        return
-    if background(pane):
-        notify(f"{pane}: a background task still runs after its wrap; not cleared")
-        return
+    end = time.time() + BACKGROUND_WAIT
+    while True:
+        if not wait_idle(pane, max(30, end - time.time())):
+            stall(
+                sid,
+                st,
+                f"{pane}: never idle after its wrap; it is asked to wrap again at its next stop",
+            )
+            return
+        if not background(pane):
+            break
+        if time.time() >= end:
+            stall(
+                sid,
+                st,
+                f"{pane}: a background task still ran {BACKGROUND_WAIT // 60} min after its wrap; it is asked to wrap again at its next stop",
+            )
+            return
+        time.sleep(10)
     if not ready_after(handoff, float(since)):
         notify(f"{pane}: {handoff} is no longer ready; not cleared")
         return
@@ -275,7 +295,11 @@ def sweep(cfg, now=None):
                     pane, sid, st, last_text({"transcript_path": transcript_of(sid)})
                 )
             continue
-        if st or int(ctx) >= cfg["below"] or state != "ready":
+        if (
+            (st and st.get("phase") != "stalled")
+            or int(ctx) >= cfg["below"]
+            or state != "ready"
+        ):
             continue
         if now - at < cfg["idle_seconds"] or not idle(pane) or background(pane):
             continue
@@ -341,7 +365,7 @@ def main():
     if st.get("phase") == "wrapping":
         finish(pane, sid, st, last_text(data))
         return
-    if st or data.get("stop_hook_active"):
+    if (st and st.get("phase") != "stalled") or data.get("stop_hook_active"):
         return
     ctx = gauge(pane)
     if ctx is None or ctx >= cfg["below"]:

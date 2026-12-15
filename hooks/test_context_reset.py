@@ -168,6 +168,29 @@ def test_stale_handoff_is_not_used():
     assert not spawned and mod.load_state("s1")["phase"] == "held"
 
 
+def test_the_last_verdict_counts_and_nothing_is_not_no():
+    reset(**{"@claude_ctx": "12"})
+    run_hook({"session_id": "s1"})
+    path = handoff()
+    text = f"Safe to exit: nothing is open\n{path}\nsafe to exit: yes"
+    run_hook(
+        {"session_id": "s1", "stop_hook_active": True, "last_assistant_message": text}
+    )
+    assert spawned and mod.load_state("s1")["phase"] == "fresh"
+
+
+def test_a_stalled_reset_asks_to_wrap_again():
+    reset(**{"@claude_ctx": "3"})
+    mod.save_state(
+        "s1", {"phase": "stalled", "since": time.time() - 3000, "by": "hook"}
+    )
+    out = run_hook({"session_id": "s1"})
+    assert out is not None and out["decision"] == "block"
+    assert mod.load_state("s1")["phase"] == "wrapping"
+    mod.save_state("s1", {"phase": "held", "since": time.time(), "by": "hook"})
+    assert run_hook({"session_id": "s1"}) is None
+
+
 def test_paste_prompt_and_fallback():
     assert (
         mod.paste_prompt(handoff(prompt="Line one\nLine two")) == "Line one\nLine two"
