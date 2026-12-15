@@ -549,12 +549,15 @@ def once(force=False):
         fx = facts(cfg, panes(session))
         sig = signature(rows) + view["sig"] + fx["sig"] + sessions_sig(view)
         if sig != st.get("sig") or force:
-            if write_section(cfg["note"], render(rows, view, fx)):
+            # force also carries hand edits outside the section
+            if write_section(cfg["note"], render(rows, view, fx)) or force:
                 st["pending"] = True
-                log(f"{name} feature tasks section rebuilt ({len(rows)} lanes)")
+                log(f"{name} now section rebuilt ({len(rows)} lanes)")
             st["sig"] = sig
         gap = int(cfg.get("min_publish_gap", 300))
-        due = st.get("pending") and time.time() - st.get("published", 0) >= gap
+        due = st.get("pending") and (
+            force or time.time() - st.get("published", 0) >= gap
+        )
         if due and publish(name, cfg):
             st["pending"] = False
             st["published"] = time.time()

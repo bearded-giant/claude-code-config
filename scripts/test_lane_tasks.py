@@ -112,6 +112,10 @@ def test_once_publishes_on_change_and_respects_the_gap():
     mod.once()
     assert published == ["s"]
     assert mod.load_state("s")["pending"] is True
+    mod.once(force=True)
+    assert published == ["s", "s"]
+    mod.once(force=True)
+    assert published == ["s", "s", "s"]
 
 
 DOIT = """List: ai-reports (3 items)
