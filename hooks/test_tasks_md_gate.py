@@ -26,13 +26,15 @@ TMP = Path(tempfile.mkdtemp())
 cfg = TMP / "context_reset.json"
 cfg.write_text(json.dumps({"tmux_sessions": ["slayer"]}))
 mod.CONFIG = cfg
-SESSION = {"name": "slayer"}
+SESSION = {"name": "slayer", "option": ""}
 real_run = subprocess.run
 
 
 def fake_run(args, **kw):
     if args[:2] == ["tmux", "display"]:
         return subprocess.CompletedProcess(args, 0, SESSION["name"] + "\n", "")
+    if args[:2] == ["tmux", "show-option"]:
+        return subprocess.CompletedProcess(args, 0, SESSION["option"] + "\n", "")
     return real_run(args, **kw)
 
 
@@ -183,6 +185,21 @@ def test_other_tmux_session_and_retry_and_bypass_pass():
     with redirect_stdout(buf):
         mod.main()
     assert buf.getvalue() == ""
+
+
+def test_a_session_turned_on_by_its_tmux_option_is_gated():
+    root, _ = repo()
+    SESSION["name"], SESSION["option"] = "work", "on"
+    try:
+        out = run_hook(
+            {
+                "cwd": str(root),
+                "transcript_path": transcript(["git push"], now_iso(-60)),
+            }
+        )
+    finally:
+        SESSION["name"], SESSION["option"] = "slayer", ""
+    assert out is not None and out["decision"] == "block"
 
 
 def test_no_feature_on_the_branch_passes():

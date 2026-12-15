@@ -27,6 +27,19 @@ def sessions():
         return []
 
 
+def option(session):
+    try:
+        return subprocess.run(
+            ["tmux", "show-option", "-qv", "-t", session, "@overwatch"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def git(cwd, *args):
     try:
         r = subprocess.run(
@@ -140,7 +153,7 @@ def main():
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return
-    if sess not in sessions():
+    if sess not in sessions() and option(sess) != "on":
         return
     start, shipped = turn(data.get("transcript_path") or "")
     if start is None or not shipped:

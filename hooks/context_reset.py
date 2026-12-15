@@ -94,6 +94,14 @@ def save_state(sid, st):
     tmp.replace(STATE / f"{sid}.json")
 
 
+def in_scope(session, cfg):
+    if not session:
+        return False
+    if session in cfg["tmux_sessions"]:
+        return True
+    return tmux("show-option", "-qv", "-t", session, "@overwatch") == "on"
+
+
 def gauge(pane):
     v = tmux("show-option", "-pqv", "-t", pane, "@claude_ctx")
     return int(v) if v.isdigit() else None
@@ -257,7 +265,7 @@ def sweep(cfg, now=None):
     fmt = "#{session_name}\t#{pane_id}\t#{@claude_session_id}\t#{@claude_ctx}\t#{@claude_state}\t#{@claude_state_at}"
     for line in tmux("list-panes", "-a", "-F", fmt).splitlines():
         sess, pane, sid, ctx, state, at = (line.split("\t") + [""] * 6)[:6]
-        if sess not in cfg["tmux_sessions"] or not sid or not ctx.isdigit():
+        if not sid or not ctx.isdigit() or not in_scope(sess, cfg):
             continue
         st = load_state(sid)
         at = float(at) if at.replace(".", "", 1).isdigit() else 0.0
@@ -324,7 +332,7 @@ def main():
     if not pane or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli").startswith("sdk"):
         return
     cfg = config()
-    if tmux("display", "-p", "-t", pane, "#S") not in cfg["tmux_sessions"]:
+    if not in_scope(tmux("display", "-p", "-t", pane, "#S"), cfg):
         return
     sid = data.get("session_id") or ""
     if not sid:
