@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+# usage: lane_tasks.py --print <tmux session> | --once [--force] | --loop <seconds>
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG = ROOT / "config" / "overwatch.json"
+STATE = Path(
+    os.environ.get("OVERWATCH_STATE")
+    or Path.home() / ".local" / "state" / "claude-overwatch"
+)
+START, END = "<!-- lane-tasks:start -->", "<!-- lane-tasks:end -->"
+BOX = re.compile(r"^(\s*)- \[([ xX])\] (.*)$")
+SHOW_OPEN = 6
+
+
+def run(*args, cwd=None, timeout=60):
+    try:
+        r = subprocess.run(
+            list(args),
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, str(exc)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def log(msg):
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / "events.log", "a", encoding="utf-8") as fh:
+        fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+
+
+def config():
+    try:
+        return json.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def panes(session):
+    fmt = "#{window_name}\t#{pane_current_path}\t#{@claude_session_id}\t#{@claude_state}\t#{@claude_ctx}"
+    _, out = run("tmux", "list-panes", "-s", "-t", session, "-F", fmt)
+    rows = []
+    for line in out.splitlines():
+        parts = (line.split("\t") + [""] * 5)[:5]
+        if parts[2]:
+            rows.append(dict(zip(("window", "path", "sid", "state", "ctx"), parts)))
+    return rows
+
+
+def feature_of(path):
+    rc, root = run("git", "-C", path, "rev-parse", "--show-toplevel")
+    if rc:
+        return None
+    try:
+        feats = json.loads(
+            (Path(root) / ".giantmem" / "features" / "features.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    except (OSError, ValueError):
+        return None
+    _, branch = run("git", "-C", path, "rev-parse", "--abbrev-ref", "HEAD")
+    live = {
+        k: v
+        for k, v in feats.items()
+        if isinstance(v, dict) and v.get("status") == "in_progress"
+    }
+    name = next((k for k, v in live.items() if v.get("branch") == branch), None)
+    if name is None and len(live) == 1:
+        name = next(iter(live))
+    if name is None:
+        return None
+    tasks = Path(root) / ".giantmem" / "features" / name / "tasks.md"
+    return (Path(root).name, name, tasks) if tasks.exists() else None
+
+
+def summarize(tasks):
+    done, open_ = 0, []
+    for line in tasks.read_text(encoding="utf-8").splitlines():
+        m = BOX.match(line)
+        if not m:
+            continue
+        if m.group(2) == " ":
+            text = m.group(3).strip()
+            open_.append(text if len(text) <= 110 else text[:107] + "...")
+        else:
+            done += 1
+    return done, open_
+
+
+def lanes(session):
+    seen, rows = set(), []
+    for p in panes(session):
+        found = feature_of(p["path"])
+        if not found or found[2] in seen:
+            continue
+        seen.add(found[2])
+        worktree, feature, tasks = found
+        done, open_ = summarize(tasks)
+        rows.append(
+            {
+                "window": p["window"],
+                "worktree": worktree,
+                "feature": feature,
+                "tasks": tasks,
+                "mtime": tasks.stat().st_mtime,
+                "done": done,
+                "open": open_,
+            }
+        )
+    return rows
+
+
+def render(rows):
+    out = [
+        START,
+        "## Feature tasks",
+        "",
+        (
+            "Built from each live lane's `tasks.md`, the record a lane is tracked by; "
+            f"rebuilt when one changes. Read {time.strftime('%H:%M')} ET."
+        ),
+        "",
+        "| Lane | Feature | Done | Open | Last change |",
+        "|---|---|---|---|---|",
+    ]
+    for r in rows:
+        changed = time.strftime("%m-%d %H:%M", time.localtime(r["mtime"]))
+        out.append(
+            f"| `{r['window']}` | `{r['feature']}` | {r['done']} | {len(r['open'])} | {changed} |"
+        )
+    for r in rows:
+        if not r["open"]:
+            continue
+        out += ["", f"**{r['feature']}**, open:", ""]
+        out += [f"- {t}" for t in r["open"][:SHOW_OPEN]]
+        if len(r["open"]) > SHOW_OPEN:
+            out.append(f"- and {len(r['open']) - SHOW_OPEN} more in `{r['tasks']}`")
+    out.append(END)
+    return "\n".join(out)
+
+
+def write_section(note, section):
+    text = Path(note).read_text(encoding="utf-8")
+    if START in text and END in text:
+        head, rest = text.split(START, 1)
+        tail = rest.split(END, 1)[1]
+        new = head + section + tail
+    else:
+        at = text.find("\n## ")
+        new = (
+            text[:at] + "\n\n" + section + "\n" + text[at:]
+            if at != -1
+            else text + "\n\n" + section + "\n"
+        )
+    if new != text:
+        Path(note).write_text(new, encoding="utf-8")
+        return True
+    return False
+
+
+def rev_of(note):
+    m = re.search(
+        r"^artifact_hub_note_rev:\s*(\d+)",
+        Path(note).read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    return int(m.group(1)) if m else 0
+
+
+def publish(name, cfg):
+    note = cfg["note"]
+    rev = rev_of(note) + 1
+    STATE.mkdir(parents=True, exist_ok=True)
+    html = STATE / f"{name}.html"
+    home = str(Path.home())
+    steps = [
+        (
+            [
+                "python3",
+                f"{home}/.claude/skills/claude-artifact/scripts/build_doc.py",
+                note,
+                "--out",
+                str(html),
+                "--rev",
+                str(rev),
+                "--hub",
+                "--note",
+                "--eyebrow",
+                cfg["eyebrow"],
+            ],
+            None,
+        ),
+        (
+            [
+                "pnpm",
+                "--silent",
+                "--filter",
+                "art",
+                "art",
+                "publish",
+                str(html),
+                "--title",
+                cfg["title"],
+                "--slug",
+                cfg["slug"],
+                "--label",
+                f"Rev {rev}",
+                "--collection",
+                cfg["collection"],
+                "--json",
+            ],
+            f"{home}/dev/ai/artifact-publish",
+        ),
+        (
+            [
+                "python3",
+                f"{home}/.claude/skills/obsidian-note/scripts/note.py",
+                "link",
+                note,
+                "--hub-note",
+                "--url",
+                cfg["url"],
+                "--rev",
+                str(rev),
+                "--log",
+                "feature tasks section rebuilt from the lanes' tasks.md",
+            ],
+            None,
+        ),
+    ]
+    for cmd, cwd in steps:
+        rc, out = run(*cmd, cwd=cwd, timeout=180)
+        if rc:
+            log(f"{name} publish failed at {cmd[1]}: {out[-300:]}")
+            return False
+    log(f"{name} published rev {rev}")
+    return True
+
+
+def load_state(name):
+    try:
+        return json.loads((STATE / f"{name}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(name, st):
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / f"{name}.json").write_text(json.dumps(st), encoding="utf-8")
+
+
+def signature(rows):
+    raw = json.dumps(
+        [(r["window"], str(r["tasks"]), r["mtime"]) for r in rows], sort_keys=True
+    )
+    return hashlib.sha1(raw.encode()).hexdigest()
+
+
+def once(force=False):
+    for name, cfg in config().items():
+        st = load_state(name)
+        rows = lanes(cfg.get("tmux_session", name))
+        sig = signature(rows)
+        if sig != st.get("sig") or force:
+            if write_section(cfg["note"], render(rows)):
+                st["pending"] = True
+                log(f"{name} feature tasks section rebuilt ({len(rows)} lanes)")
+            st["sig"] = sig
+        gap = int(cfg.get("min_publish_gap", 300))
+        due = st.get("pending") and time.time() - st.get("published", 0) >= gap
+        if due and publish(name, cfg):
+            st["pending"] = False
+            st["published"] = time.time()
+        save_state(name, st)
+
+
+def loop(seconds):
+    STATE.mkdir(parents=True, exist_ok=True)
+    pidfile = STATE / "loop.pid"
+    try:
+        os.kill(int(pidfile.read_text()), 0)
+        print("lane_tasks loop already running")
+        return
+    except (OSError, ValueError):
+        pidfile.write_text(str(os.getpid()))
+    log(f"loop started, every {seconds}s")
+    while True:
+        try:
+            once()
+        # pylint: disable-next=broad-exception-caught
+        except Exception as exc:  # noqa: BLE001
+            log(f"once error {exc!r}")
+        time.sleep(seconds)
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--print"] and len(args) > 1:
+        print(render(lanes(args[1])))
+    elif args[:1] == ["--once"]:
+        once(force="--force" in args)
+    elif args[:1] == ["--loop"]:
+        loop(int(args[1]) if len(args) > 1 else 20)
+    else:
+        print(
+            "usage: lane_tasks.py --print <tmux session> | --once [--force] | --loop <seconds>"
+        )
+
+
+if __name__ == "__main__":
+    main()

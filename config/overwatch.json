@@ -1,0 +1,12 @@
+{
+  "slayer": {
+    "tmux_session": "slayer",
+    "note": "/Users/bryan/Recharge-Notes/areas/ai-reports/slayer-lanes-tracker.md",
+    "title": "Slayer lanes tracker",
+    "slug": "slayer-lanes-tracker-note",
+    "url": "https://artifacts.beardedgiant.tools/a/slayer-lanes-tracker-note",
+    "collection": "97b25a48-49d4-4529-9489-e51e073c5cdb",
+    "eyebrow": "Slayer · Lane tracker",
+    "min_publish_gap": 300
+  }
+}
