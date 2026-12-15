@@ -1,25 +1,79 @@
 #!/usr/bin/env bash
-# usage: overwatch.sh on|off|status [tmux session]   (default: the current tmux session)
+# usage: overwatch.sh on|off|status [tmux session] | install | uninstall   (default session: the current one)
 set -u
 cmd="${1:-status}"
-sess="${2:-$(tmux display -p '#S' 2>/dev/null)}"
-[[ -n "$sess" ]] || { echo "no tmux session: pass one"; exit 2; }
-loops() {
-	pgrep -f 'context_reset.py --loop' >/dev/null || nohup python3 "$HOME/.claude/hooks/context_reset.py" --loop 15 >/dev/null 2>&1 &
-	pgrep -f 'lane_tasks.py --loop' >/dev/null || nohup python3 "$HOME/.claude/scripts/lane_tasks.py" --loop 20 >/dev/null 2>&1 &
+AGENTS="$HOME/Library/LaunchAgents"
+LOGS="$HOME/.local/state/claude-overwatch"
+LOOPS=("reset|$HOME/.claude/hooks/context_reset.py|15" "lanes|$HOME/.claude/scripts/lane_tasks.py|20")
+
+plist_of() { echo "$AGENTS/com.beardedgiant.overwatch-$1.plist"; }
+
+install() {
+	local py name script secs plist
+	py="$(python3 -c 'import sys;print(sys.executable)')"
+	mkdir -p "$AGENTS" "$LOGS"
+	for spec in "${LOOPS[@]}"; do
+		IFS='|' read -r name script secs <<<"$spec"
+		plist="$(plist_of "$name")"
+		cat >"$plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>com.beardedgiant.overwatch-$name</string>
+<key>ProgramArguments</key><array><string>$py</string><string>$script</string><string>--loop</string><string>$secs</string></array>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>$PATH</string><key>HOME</key><string>$HOME</string><key>TZ</key><string>${TZ:-America/New_York}</string></dict>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>ThrottleInterval</key><integer>30</integer>
+<key>StandardOutPath</key><string>$LOGS/$name.out.log</string>
+<key>StandardErrorPath</key><string>$LOGS/$name.out.log</string>
+</dict></plist>
+EOF
+		launchctl bootout "gui/$UID" "$plist" 2>/dev/null
+		# the loop keeps one copy per pidfile: a nohup copy left running would make launchd's exit and respawn
+		pkill -f "$script --loop" 2>/dev/null
+		sleep 1
+		launchctl bootstrap "gui/$UID" "$plist" && echo "loaded com.beardedgiant.overwatch-$name"
+	done
 }
+
+loops() {
+	local name script secs
+	for spec in "${LOOPS[@]}"; do
+		IFS='|' read -r name script secs <<<"$spec"
+		if [[ -f "$(plist_of "$name")" ]]; then
+			launchctl print "gui/$UID/com.beardedgiant.overwatch-$name" >/dev/null 2>&1 || launchctl bootstrap "gui/$UID" "$(plist_of "$name")"
+		else
+			pgrep -f "$script --loop" >/dev/null || nohup python3 "$script" --loop "$secs" >/dev/null 2>&1 &
+		fi
+	done
+}
+
 case "$cmd" in
-on)
-	tmux set-option -t "$sess" @overwatch on && loops && echo "overwatch on for tmux session $sess"
+install) install ;;
+uninstall)
+	for spec in "${LOOPS[@]}"; do
+		IFS='|' read -r name _ _ <<<"$spec"
+		launchctl bootout "gui/$UID" "$(plist_of "$name")" 2>/dev/null
+		rm -f "$(plist_of "$name")" && echo "removed com.beardedgiant.overwatch-$name"
+	done
 	;;
-off)
-	tmux set-option -t "$sess" -u @overwatch && echo "overwatch off for tmux session $sess (sessions listed in config/context_reset.json stay on)"
-	;;
-status)
-	echo "session $sess: @overwatch=$(tmux show-option -qv -t "$sess" @overwatch)"
-	echo "listed in config: $(python3 -c 'import json,sys;print(sys.argv[1] in json.load(open(sys.argv[2])).get("tmux_sessions",[]))' "$sess" "$HOME/.claude/config/context_reset.json" 2>/dev/null)"
-	pgrep -fl 'context_reset.py --loop|lane_tasks.py --loop' | cut -c1-90
-	tmux list-panes -s -t "$sess" -F '#{window_name} ctx=#{@claude_ctx} #{@claude_state}' | grep 'ctx=[0-9]'
+on | off | status)
+	sess="${2:-$(tmux display -p '#S' 2>/dev/null)}"
+	[[ -n "$sess" ]] || { echo "no tmux session: pass one"; exit 2; }
+	case "$cmd" in
+	on) tmux set-option -t "$sess" @overwatch on && loops && echo "overwatch on for tmux session $sess" ;;
+	off) tmux set-option -t "$sess" -u @overwatch && echo "overwatch off for tmux session $sess (sessions listed in config/context_reset.json stay on)" ;;
+	status)
+		echo "session $sess: @overwatch=$(tmux show-option -qv -t "$sess" @overwatch)"
+		echo "listed in config: $(python3 -c 'import json,sys;print(sys.argv[1] in json.load(open(sys.argv[2])).get("tmux_sessions",[]))' "$sess" "$HOME/.claude/config/context_reset.json" 2>/dev/null)"
+		for spec in "${LOOPS[@]}"; do
+			IFS='|' read -r name _ _ <<<"$spec"
+			echo "$name: $(launchctl print "gui/$UID/com.beardedgiant.overwatch-$name" 2>/dev/null | awk '/^\tstate =|^\tpid =/{printf "%s ", $0}' | tr -s '\t ' ' ')"
+		done
+		tmux list-panes -s -t "$sess" -F '#{window_name} ctx=#{@claude_ctx} #{@claude_state}' | grep 'ctx=[0-9]'
+		;;
+	esac
 	;;
 *) sed -n 2p "$0"; exit 2 ;;
 esac
