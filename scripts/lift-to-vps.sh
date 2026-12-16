@@ -156,6 +156,8 @@ if [ -d "$HOME/.claude/file-history/$SESSION_ID" ]; then
   rsync -aq "$HOME/.claude/file-history/$SESSION_ID/" "$REMOTE:.claude/file-history/$SESSION_ID/"
 fi
 
+VPS_HOST="$REMOTE" python3 "$HERE/../hooks/devbox_sync.py" --now 2>&1 | sed 's/^/  mcp:      /' || true
+
 RESUME="dclaude --resume $SESSION_ID --acct $ACCT"
 [ ${#DCLAUDE_ARGS[@]} -eq 0 ] || RESUME="$RESUME$(printf ' %q' "${DCLAUDE_ARGS[@]}")"
 

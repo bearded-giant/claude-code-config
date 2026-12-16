@@ -97,6 +97,17 @@ step "Claude Code CLI"
 [ -x "$BIN/claude" ] || curl -fsSL https://claude.ai/install.sh | bash >/dev/null
 green "  $("$BIN/claude" --version)"
 
+step "uv (the splunk MCP runs through uv)"
+[ -x "$BIN/uv" ] || curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null
+green "  $("$BIN/uv" --version)"
+
+step "spaceship-mcp build (the spaceship MCP runs its dist/)"
+SPACESHIP_DIR="$BRIDGE/dev/ai/spaceship-mcp"
+if [ -d "$SPACESHIP_DIR" ]; then
+  ( cd "$SPACESHIP_DIR" && export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 && corepack pnpm install --frozen-lockfile >/dev/null && corepack pnpm build >/dev/null ) \
+    && green "  built $SPACESHIP_DIR/dist" || dim "  spaceship-mcp build failed; run corepack pnpm install && corepack pnpm build there"
+fi
+
 step "agy (Antigravity CLI, updates itself)"
 [ -x "$BIN/agy" ] || curl -fsSL https://antigravity.google/cli/install.sh | bash >/dev/null
 green "  agy $("$BIN/agy" --version)"
