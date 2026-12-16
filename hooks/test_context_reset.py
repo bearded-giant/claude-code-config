@@ -51,6 +51,8 @@ def fake_tmux(*args, data=None):  # pylint: disable=unused-argument
     if args[0] == "show-option":
         return panes.get(args[-1], "")
     if args[0] == "capture-pane":
+        if "/exit" in sent and "after_exit" in panes:
+            return panes["after_exit"]
         return panes.get("screen", IDLE_SCREEN)
     if args[0] == "send-keys":
         sent.append(args[-1])
@@ -326,6 +328,75 @@ def test_reset_waits_for_claude_to_exit_before_relaunching():
         mod.EXIT_WAIT = wait
         exited[0] = True
     assert sent == ["/exit", "Enter"] and notes
+
+
+EXIT_DIALOG_SCREEN = (
+    "❯ /exit\n" + "─" * 40 + "\n  Background work is running\n"
+    "  The following will stop when you exit:\n  scheduled task · every 5 minutes\n"
+    "  {a}1. Exit and stop tasks\n  {b}2. Move to background and exit\n    3. Stay\n"
+    "  enter to confirm · esc to cancel\n"
+)
+
+
+def test_reset_confirms_the_background_work_dialog():
+    reset(
+        **{
+            "@claude_state": "ready",
+            "@claude_model": "o",
+            "after_exit": EXIT_DIALOG_SCREEN.format(a="❯ ", b="  "),
+        }
+    )
+    usage(five_hour={"used_pct": 0}, seven_day={"used_pct": 97})
+    mod.alive = lambda _pid: sent.count("Enter") < 2
+    mod.EXIT_WAIT, wait = 1, mod.EXIT_WAIT
+    try:
+        mod.fresh("%1", handoff(), str(time.time()), "s1")
+    finally:
+        mod.alive = lambda _pid: not exited[0]
+        mod.EXIT_WAIT = wait
+    assert sent[:3] == ["/exit", "Enter", "Enter"]
+    assert "clcoe --permission-mode bypassPermissions" in sent[3]
+    assert mod.load_state("s1")["phase"] == "done"
+
+
+def test_reset_leaves_an_exit_dialog_with_another_choice_selected():
+    reset(
+        **{
+            "@claude_state": "ready",
+            "@claude_model": "o",
+            "after_exit": EXIT_DIALOG_SCREEN.format(a="  ", b="❯ "),
+        }
+    )
+    exited[0] = False
+    mod.EXIT_WAIT, wait = 0, mod.EXIT_WAIT
+    try:
+        mod.fresh("%1", handoff(), str(time.time()), "s1")
+    finally:
+        exited[0] = True
+        mod.EXIT_WAIT = wait
+    assert sent == ["/exit", "Enter"] and notes
+
+
+def test_wrap_naming_a_home_relative_handoff_spawns_the_reset():
+    reset(**{"@claude_ctx": "12"})
+    run_hook({"session_id": "s1"})
+    home = Path(TMP) / "home"
+    path = home / "notes" / "handoffs" / "features" / "lane.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("---\nstatus: ready\n---\n# H\n")
+    old = os.environ["HOME"]
+    os.environ["HOME"] = str(home)
+    try:
+        run_hook(
+            {
+                "session_id": "s1",
+                "stop_hook_active": True,
+                "last_assistant_message": "Handoff\n- ~/notes/handoffs/features/lane.md\nsafe to exit: yes",
+            }
+        )
+    finally:
+        os.environ["HOME"] = old
+    assert spawned and spawned[0][1] == str(path)
 
 
 def test_reset_clears_in_place_when_claude_is_the_pane_root():

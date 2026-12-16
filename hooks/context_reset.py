@@ -23,7 +23,8 @@ SHELLS = {"bash", "zsh", "sh", "fish"}
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 ALIASES = {"o": "clco", "f": "clcf", "s": "clcs"}
 MODEL_NAMES = {"o": "Opus", "f": "Fable", "s": "Sonnet"}
-HANDOFF = re.compile(r"(/[^\s`'\"<>()]+/handoffs/[^\s`'\"<>()]+\.md)")
+HANDOFF = re.compile(r"(~?/[^\s`'\"<>()]+/handoffs/[^\s`'\"<>()]+\.md)")
+EXIT_CHOICE = re.compile(r"^\s*❯ 1\. Exit and stop tasks", re.MULTILINE)
 RULE = re.compile(r"^─{3,}")
 EMPTY_BOX = re.compile(r"^❯[\s ]*$")
 BACKGROUND = re.compile(r"background task|\b\d+ shells?\b|\b\d+ monitors?\b")
@@ -217,7 +218,11 @@ def finish(pane, sid, st, text):
         notify(f"{pane}: wrap ended 'safe to exit: no'; not cleared")
         return
     handoff = next(
-        (p for p in reversed(HANDOFF.findall(text)) if ready_after(p, st["since"])),
+        (
+            p
+            for p in map(os.path.expanduser, reversed(HANDOFF.findall(text)))
+            if ready_after(p, st["since"])
+        ),
         None,
     )
     if not handoff:
@@ -337,6 +342,16 @@ def relaunch(pane, handoff, sid, st, pid):
     tmux("send-keys", "-t", pane, "-l", "/exit")
     time.sleep(0.6)
     tmux("send-keys", "-t", pane, "Enter")
+    time.sleep(3)
+    screen = tmux("capture-pane", "-p", "-t", pane)
+    # live crons or background shells make /exit ask before it stops them
+    if alive(pid) and "Background work is running" in screen:
+        if not EXIT_CHOICE.search(screen):
+            notify(
+                f"{pane}: /exit asked about background work with another choice selected; not relaunched"
+            )
+            return
+        tmux("send-keys", "-t", pane, "Enter")
     if not wait_gone(pid, EXIT_WAIT):
         notify(f"{pane}: still in Claude {EXIT_WAIT}s after /exit; not relaunched")
         return
