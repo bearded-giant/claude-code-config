@@ -66,6 +66,8 @@ export function parseThreadCommand(text: string): ThreadCommand | null {
   if (name === 'usage') return { kind: 'usage' }
   if (BLOCKED.has(name)) return { kind: 'blocked', name }
   if (name === 'screen') return { kind: 'screen' }
+  const bare = KEYS[name]
+  if (bare && /^\d*$/.test(args)) return { kind: 'keys', keys: Array.from({ length: Math.min(Number(args) || 1, 20) }, () => [bare]) }
   if (name === 'keys') {
     const keys = parseKeys(args)
     return typeof keys === 'string' ? { kind: 'invalid', reason: keys } : { kind: 'keys', keys }
@@ -97,8 +99,58 @@ export function extractUrls(lines: string[]): string[] {
   return [...out]
 }
 
+const RULE = /^\s*[─━═▔▁]{10,}\s*$/
+const MENU_FOOTER = /enter to (select|view|confirm|open)/i
+const POINTER = /^\s*❯\s+\S/
+
+export type Menu = { start: number; pointer: number; items: { line: number; label: string }[] }
+
+// rows sharing the pointer's text column; headers there are not selectable, so picking steps and re-reads instead of counting
+export function parseMenu(lines: string[]): Menu | null {
+  let foot = lines.length - 1
+  while (foot >= 0 && !MENU_FOOTER.test(lines[foot]!)) foot--
+  if (foot < 0) return null
+  let start = 0
+  let pointer = -1
+  for (let i = foot - 1; i >= 0; i--) {
+    if (RULE.test(lines[i]!)) { start = i + 1; break }
+    if (pointer < 0 && POINTER.test(lines[i]!)) pointer = i
+  }
+  if (pointer < 0) return null
+  const pl = lines[pointer]!
+  const mark = pl.indexOf('❯')
+  const col = mark + 1 + pl.slice(mark + 1).search(/\S/)
+  const items: Menu['items'] = []
+  for (let i = start; i < foot; i++) {
+    const l = lines[i]!
+    if (i === pointer || (l.trim() && l.search(/\S/) === col)) items.push({ line: i, label: l.replace('❯', '').trim() })
+  }
+  return { start, pointer, items }
+}
+
+export function menuKey(label: string): string {
+  return label.replace('❯', '').trim().split(/\s{2,}/)[0]!
+    .replace(/^[^\p{L}\p{N}]+/u, '').replace(/^\d+[.)]\s*/, '').toLowerCase().replace(/[^a-z0-9:]/g, '')
+}
+
+const commonPrefix = (a: string, b: string) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i }
+
+// shared prefix, so `authorize` finds `Authenticate`; `plugin:kai:atlassian` also answers to `atlassian`
+export function pickItem(labels: string[], query: string): number | string {
+  const q = query.toLowerCase().replace(/[^a-z0-9:]/g, '')
+  if (!q) return 'nothing to pick'
+  const scores = labels.map(menuKey).map(k => (k === q ? Infinity : Math.max(commonPrefix(q, k), commonPrefix(q, k.split(':').at(-1)!))))
+  const best = Math.max(...scores)
+  if (best < Math.min(4, q.length)) return `no item like \`${query}\``
+  const hits = scores.flatMap((sc, i) => (sc === best ? [i] : []))
+  if (hits.length > 1) return `\`${query}\` matches ${hits.map(i => `\`${labels[i]}\``).join(', ')}`
+  return hits[0]!
+}
+
 export function formatScreen(raw: string, header = ''): string {
-  const lines = stripAnsi(raw).split('\n').map(l => l.trimEnd()).filter((l, i, a) => l || (i > 0 && a[i - 1]))
+  const all = stripAnsi(raw).split('\n').map(l => l.trimEnd()).filter((l, i, a) => l || (i > 0 && a[i - 1]))
+  const menu = parseMenu(all)
+  const lines = menu ? all.slice(menu.start) : all
   while (lines.length && !lines[0]) lines.shift()
   while (lines.length && !lines.at(-1)) lines.pop()
   const head = [header, ...extractUrls(lines).map(u => `<${u}>`)].filter(Boolean).join('\n').slice(0, MAX_MSG)
@@ -201,6 +253,48 @@ async function getCallback(url: string): Promise<string> {
   return `callback failed: ${err}`
 }
 
+const STEP_MS = 250
+const MAX_STEPS = 40
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+function readMenu(pane: string): { lines: string[]; menu: Menu } | null {
+  const raw = capturePane(pane)
+  if (raw === null) return null
+  const lines = stripAnsi(raw).split('\n').map(l => l.trimEnd())
+  const menu = parseMenu(lines)
+  return menu ? { lines, menu } : null
+}
+
+async function stepTo(pane: string, target: string, down: boolean): Promise<string> {
+  let last = ''
+  let stuck = 0
+  for (let i = 0; i < MAX_STEPS; i++) {
+    const m = readMenu(pane)
+    if (!m) return 'the menu closed before it got there'
+    const now = menuKey(m.lines[m.menu.pointer]!)
+    if (now === target) return sendKeys(pane, [['Enter']]) ? '' : 'pressing enter failed'
+    stuck = now === last ? stuck + 1 : 0
+    if (stuck >= 3) return `the pointer stopped on \`${m.lines[m.menu.pointer]!.replace('❯', '').trim()}\``
+    last = now
+    if (!sendKeys(pane, [[down ? 'Down' : 'Up']])) return 'sending keys failed'
+    await sleep(STEP_MS)
+  }
+  return `not reached in ${MAX_STEPS} steps`
+}
+
+// a slash line typed into an open menu would be eaten by it, and enter would pick whatever is highlighted
+export function pickFromMenu(pane: string, line: string, later: (msg: string) => void): string | null {
+  const open = readMenu(pane)
+  if (!open) return null
+  const labels = open.menu.items.map(i => i.label)
+  const r = pickItem(labels, line.slice(1))
+  if (typeof r === 'string') return `a menu is open, so \`${line}\` was not typed: ${r}. Items: ${labels.map(l => `\`${l}\``).join(', ')}. \`!esc\` closes it.`
+  const target = open.menu.items[r]!
+  void stepTo(pane, menuKey(target.label), target.line > open.menu.pointer)
+    .then(err => echoScreen(pane, later, err ? `\`${target.label}\`: ${err}` : `picked \`${target.label}\``))
+  return ''
+}
+
 function sendLine(pane: string, line: string, later: (msg: string) => void): string {
   if (!typeLine(pane, line)) return `\`${line}\`: typing into the pane failed`
   echoScreen(pane, later)
@@ -251,6 +345,8 @@ export function runThreadCommand(
   }
   const state = paneState(pane)
   if (state === 'ask') return 'a question is waiting: answer it first (number or text), then send the command again'
+  const picked = pickFromMenu(pane, cmd.line, later)
+  if (picked !== null) return picked
   if (state === 'ready') return sendLine(pane, cmd.line, later)
   queue.push({ sessionId: sess.sessionId, line: cmd.line, since: Date.now(), done: later })
   timer ??= setInterval(drain, RETRY_MS)

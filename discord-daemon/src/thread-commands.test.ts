@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { extractUrls, formatScreen, formatUsage, parseThreadCommand, runThreadCommand } from './thread-commands.ts'
+import { extractUrls, formatScreen, formatUsage, menuKey, parseMenu, parseThreadCommand, pickItem, runThreadCommand } from './thread-commands.ts'
 
 describe('parseThreadCommand', () => {
   test('slash command with args becomes one line', () => {
@@ -190,5 +190,77 @@ describe('formatScreen', () => {
 
   test('blank pane says so', () => {
     expect(formatScreen('\n\n  \n')).toBe('(the pane is blank)')
+  })
+})
+
+const MCP_LIST = `  some transcript line above
+────────────────────────────────────────────────────────────
+  7 servers
+    User MCPs (/home/u/.claude.json)
+  ❯ ✔ discord                    5 tools
+    ✔ doit                       29 tools
+    Plugin MCPs (/plugin to manage)
+    ✔ easel                      1 tool
+    ⚠ plugin:kai:atlassian       needs sign-in
+    … plugin:kai:dba-mcp-prod    reconnecting (3/3)…
+  Learn more: https://code.claude.com/docs/en/mcp
+  ↑/↓ to navigate · enter to view · esc to close`
+
+const MCP_DETAIL = `▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  neon
+  MCP server
+  Status:        △ needs authentication
+  Capabilities:  none
+  ❯ Authenticate
+    Clear authentication
+    Reconnect
+    Back
+  ↑/↓ to navigate · enter to select · esc to go back`
+
+describe('menus', () => {
+  test('bare key names send that key, with an optional count', () => {
+    expect(parseThreadCommand('!down')).toEqual({ kind: 'keys', keys: [['Down']] })
+    expect(parseThreadCommand('!up 3')).toEqual({ kind: 'keys', keys: [['Up'], ['Up'], ['Up']] })
+    expect(parseThreadCommand('!esc')).toEqual({ kind: 'keys', keys: [['Escape']] })
+    expect(parseThreadCommand('!down here')).toEqual({ kind: 'slash', line: '/down here' })
+  })
+
+  test('parseMenu finds the pointer and the rows in its column, not the details above', () => {
+    const lines = MCP_DETAIL.split('\n')
+    const m = parseMenu(lines)!
+    expect(m.start).toBe(1)
+    expect(lines[m.pointer]).toContain('Authenticate')
+    expect(m.items.map(i => i.label)).toEqual(['Authenticate', 'Clear authentication', 'Reconnect', 'Back'])
+  })
+
+  test('parseMenu keeps headers in the column; picking steps past them', () => {
+    const m = parseMenu(MCP_LIST.split('\n'))!
+    expect(m.items.map(i => menuKey(i.label))).toEqual(['usermcpshomeuclaudejson', 'discord', 'doit', 'pluginmcpsplugintomanage', 'easel', 'plugin:kai:atlassian', 'plugin:kai:dbamcpprod'])
+  })
+
+  test('no footer or no pointer means no menu', () => {
+    expect(parseMenu(['❯ typed prompt text', 'bypass permissions on'])).toBeNull()
+    expect(parseMenu(['  Status: ok', '  enter to select'])).toBeNull()
+  })
+
+  test('pickItem matches names, shared prefixes, and the last plugin segment', () => {
+    const detail = ['Authenticate', 'Clear authentication', 'Reconnect', 'Back']
+    expect(pickItem(detail, 'reconnect')).toBe(2)
+    expect(pickItem(detail, 'authorize')).toBe(0)
+    expect(pickItem(detail, 'back')).toBe(3)
+    const list = parseMenu(MCP_LIST.split('\n'))!.items.map(i => i.label)
+    expect(list[pickItem(list, 'atlassian') as number]).toContain('plugin:kai:atlassian')
+    expect(list[pickItem(list, 'doit') as number]).toContain('doit')
+  })
+
+  test('pickItem refuses unknown and ambiguous names', () => {
+    expect(pickItem(['Reconnect', 'Re-authenticate'], 're')).toContain('matches')
+    expect(pickItem(['View tools', 'Reconnect'], 'compact')).toContain('no item like')
+  })
+
+  test('the screen echo shows only the dialog while a menu is open', () => {
+    const out = formatScreen(MCP_LIST)
+    expect(out).not.toContain('some transcript line above')
+    expect(out).toContain('❯ ✔ discord')
   })
 })
