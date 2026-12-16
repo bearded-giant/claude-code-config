@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { formatUsage, parseThreadCommand } from './thread-commands.ts'
+import { extractUrls, formatScreen, formatUsage, parseThreadCommand, runThreadCommand } from './thread-commands.ts'
 
 describe('parseThreadCommand', () => {
   test('slash command with args becomes one line', () => {
@@ -54,5 +54,141 @@ describe('usage', () => {
   test('old snapshot says stale, missing one says why', () => {
     expect(formatUsage({ ts: 0, lines: ['x'] }, 600)).toContain('stale: 10 min old')
     expect(formatUsage(null)).toContain('no statusline snapshot')
+  })
+})
+
+describe('keys', () => {
+  test('named keys map to tmux names', () => {
+    expect(parseThreadCommand('!keys up Down enter esc tab space bs pgup PgDn left right')).toEqual({
+      kind: 'keys',
+      keys: [['Up'], ['Down'], ['Enter'], ['Escape'], ['Tab'], ['Space'], ['BSpace'], ['PPage'], ['NPage'], ['Left'], ['Right']],
+    })
+  })
+
+  test('quoted text, digits and single letters are typed literally', () => {
+    expect(parseThreadCommand('/keys "some text" enter')).toEqual({ kind: 'keys', keys: [['-l', '--', 'some text'], ['Enter']] })
+    expect(parseThreadCommand('!keys 12 y Y')).toEqual({ kind: 'keys', keys: [['-l', '--', '12'], ['-l', '--', 'y'], ['-l', '--', 'Y']] })
+  })
+
+  test('phone curly quotes count as quotes', () => {
+    expect(parseThreadCommand('!keys “-x http://a b” enter')).toEqual({ kind: 'keys', keys: [['-l', '--', '-x http://a b'], ['Enter']] })
+  })
+
+  test('unknown tokens are refused with the valid list', () => {
+    const cmd = parseThreadCommand('!keys down escape')
+    expect(cmd?.kind).toBe('invalid')
+    const reason = cmd?.kind === 'invalid' ? cmd.reason : ''
+    expect(reason).toContain('unknown key `escape`')
+    expect(reason).toContain('up, down, left, right, enter, esc, tab, space, bs, pgup, pgdn')
+    expect(parseThreadCommand('!keys ab')?.kind).toBe('invalid')
+    expect(parseThreadCommand('!keys "unclosed')?.kind).toBe('invalid')
+  })
+
+  test('no tokens is refused', () => {
+    const cmd = parseThreadCommand('!keys')
+    expect(cmd?.kind === 'invalid' && cmd.reason).toContain('nothing to send')
+  })
+})
+
+describe('screen and callback', () => {
+  test('screen takes either prefix', () => {
+    expect(parseThreadCommand('!screen')).toEqual({ kind: 'screen' })
+    expect(parseThreadCommand('/Screen')).toEqual({ kind: 'screen' })
+  })
+
+  test('callback accepts loopback with a port', () => {
+    expect(parseThreadCommand('!callback http://localhost:54321/callback?code=abc&state=xyz')).toEqual({
+      kind: 'callback',
+      url: 'http://localhost:54321/callback?code=abc&state=xyz',
+    })
+    expect(parseThreadCommand('/callback http://127.0.0.1:3118/callback?code=a')).toEqual({ kind: 'callback', url: 'http://127.0.0.1:3118/callback?code=a' })
+    expect(parseThreadCommand('!callback <http://localhost:9/callback?code=a>')).toEqual({ kind: 'callback', url: 'http://localhost:9/callback?code=a' })
+  })
+
+  test('callback refuses anything else', () => {
+    for (const url of [
+      'https://localhost:5/callback',
+      'http://localhost/callback',
+      'http://example.com:8080/callback',
+      'http://localhost:80@evil.com:9/callback',
+      'http://user:pw@localhost:9/callback',
+      'http://127.0.0.2:5/callback',
+      'http://localhost.evil.com:5/callback',
+      'file:///etc/passwd',
+      'not a url',
+      '',
+    ]) {
+      expect(parseThreadCommand(`!callback ${url}`)?.kind).toBe('invalid')
+    }
+  })
+
+  test('invalid and blocked replies never reach tmux', () => {
+    const sess = { sessionId: 'none', label: 'none' }
+    expect(runThreadCommand({ kind: 'invalid', reason: 'nope' }, sess, () => {})).toBe('nope')
+    expect(runThreadCommand({ kind: 'blocked', name: 'exit' }, sess, () => {})).toContain('tmux-only')
+  })
+})
+
+describe('extractUrls', () => {
+  test('finds urls inside dialog borders and drops trailing punctuation', () => {
+    expect(extractUrls(['│ Open https://auth.example.com/authorize?a=1. │', 'see (https://x.dev/p)'])).toEqual([
+      'https://auth.example.com/authorize?a=1',
+      'https://x.dev/p',
+    ])
+  })
+
+  test('rejoins a url the app wrapped across lines', () => {
+    expect(extractUrls([
+      '│ https://auth.example.com/authorize?client_id=abc │',
+      '│ def&state=xyz                                     │',
+      '│ Press Enter to continue                           │',
+    ])).toEqual(['https://auth.example.com/authorize?client_id=abcdef&state=xyz'])
+  })
+
+  test('a url mid-line or a new url on the next line stays separate', () => {
+    expect(extractUrls(['go to https://a.dev/x now', 'tail', 'https://b.dev/1', 'https://b.dev/2'])).toEqual([
+      'https://a.dev/x',
+      'https://b.dev/1',
+      'https://b.dev/2',
+    ])
+  })
+
+  test('dedupes', () => {
+    expect(extractUrls(['https://a.dev', 'x https://a.dev y'])).toEqual(['https://a.dev'])
+  })
+})
+
+describe('formatScreen', () => {
+  test('strips ansi, trims and collapses blank lines, fences the screen', () => {
+    expect(formatScreen('\n\n\x1b[1mMCP servers\x1b[0m\n\n\n\n❯ 1. github   \n\n\n')).toBe('```\nMCP servers\n\n❯ 1. github\n```')
+  })
+
+  test('keeps the last lines under the discord cap', () => {
+    const raw = Array.from({ length: 200 }, (_, i) => `line ${i} ${'x'.repeat(40)}`).join('\n')
+    const out = formatScreen(raw, 'callback answered 200')
+    expect(out.length).toBeLessThanOrEqual(2000)
+    expect(out.startsWith('callback answered 200\n```\n')).toBe(true)
+    expect(out).toContain('line 199 ')
+    expect(out).not.toContain('line 0 ')
+  })
+
+  test('a url survives even when its line is trimmed off the top', () => {
+    const url = `https://auth.example.com/authorize?state=${'s'.repeat(300)}`
+    const raw = [url, ...Array.from({ length: 200 }, (_, i) => `row ${i} ${'y'.repeat(40)}`)].join('\n')
+    const out = formatScreen(raw)
+    expect(out.length).toBeLessThanOrEqual(2000)
+    expect(out.startsWith(`<${url}>\n\`\`\`\n`)).toBe(true)
+    expect(out.split('```')[1]).not.toContain(url)
+  })
+
+  test('a fence inside the pane cannot close the block, a long line cannot blank it', () => {
+    expect(formatScreen('a ``` b')).toBe("```\na ''' b\n```")
+    const out = formatScreen(`top\n${'z'.repeat(5000)}`)
+    expect(out.length).toBeLessThanOrEqual(2000)
+    expect(out).toContain('top')
+  })
+
+  test('blank pane says so', () => {
+    expect(formatScreen('\n\n  \n')).toBe('(the pane is blank)')
   })
 })

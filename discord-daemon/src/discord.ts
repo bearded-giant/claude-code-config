@@ -400,7 +400,8 @@ export class DiscordBot {
       const cmd = atts.length === 0 ? parseThreadCommand(content) : null
       if (cmd) {
         const say = (text: string) => void msg.reply(text).catch(() => {})
-        say(runThreadCommand(cmd, sess, say))
+        const reply = runThreadCommand(cmd, sess, say)
+        if (reply) say(reply)
         return
       }
       if (atts.length === 0 && answerAsk(sess.sessionId, content)) {
