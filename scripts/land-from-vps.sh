@@ -5,8 +5,8 @@
 #
 # Usage:
 #   cd ~/dev/<project>
-#   scripts/land-from-vps.sh                 # resume here on the team login
-#   scripts/land-from-vps.sh --acct ent      # resume on the Enterprise login
+#   scripts/land-from-vps.sh                 # resume here on the login the box session ran on
+#   scripts/land-from-vps.sh --acct ent      # resume on the Enterprise login whatever the box used
 #   scripts/land-from-vps.sh --no-resume     # sync only, print the resume command
 #   scripts/land-from-vps.sh --force         # exit the box session even mid-turn
 #   scripts/land-from-vps.sh <session-id>    # a specific session, not the box's newest
@@ -16,7 +16,7 @@ set -euo pipefail
 
 REMOTE="${LIFT_REMOTE:-${VPS_HOST:-devbox}}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ACCT="${DCLAUDE_ACCT:-team}"; RESUME=1; FORCE=0; SESSION_ID=""
+ACCT="${DCLAUDE_ACCT:-}"; RESUME=1; FORCE=0; SESSION_ID=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --acct)      [ $# -ge 2 ] || { echo "land: --acct needs team|ent" >&2; exit 2; }
@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
     *)           SESSION_ID="$1"; shift;;
   esac
 done
-case "$ACCT" in team|ent) ;; *) echo "land: --acct must be team or ent (got '$ACCT')" >&2; exit 2 ;; esac
+case "$ACCT" in ""|team|ent) ;; *) echo "land: --acct must be team or ent (got '$ACCT')" >&2; exit 2 ;; esac
 
 die() { echo "land: $*" >&2; exit 1; }
 # the script comes on stdin; every argument is quoted for the remote login shell
@@ -99,4 +99,16 @@ if [ "$RESUME" = 0 ]; then
   echo "  claude --resume $SESSION_ID"
   exit 0
 fi
+if [ -z "$ACCT" ]; then
+  tier=$(rsh "$SESSION_ID" 2>/dev/null <<'EOF'
+python3 -c 'import json, sys; print((json.load(open(sys.argv[1])).get("slotPin") or {}).get("tier", ""))' "${TMPDIR:-/tmp}/claude-statusline/$1.json"
+EOF
+  ) || tier=""
+  case "$tier" in
+    team)       ACCT=team ;;
+    enterprise) ACCT=ent ;;
+    *)          die "no record of which login $SESSION_ID ran on $REMOTE; resume it with claude-team --resume $SESSION_ID or claude-ent --resume $SESSION_ID" ;;
+  esac
+fi
+echo "  acct:     $ACCT"
 exec env CLAUDE_SECURESTORAGE_CONFIG_DIR="$HOME/.claude-$ACCT" claude --resume "$SESSION_ID"

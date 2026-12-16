@@ -1,36 +1,75 @@
 #!/usr/bin/env bash
 # Hand the claude session in the current directory to the devbox, after /exit (or /lift from inside it):
 # carry the checkout's git state (branch tip plus uncommitted work), copy the transcript, and
-# start dclaude on it in the box's tmux session for this directory. Paths match on both
-# machines through the /Users/bryan bridge, so nothing is rewritten.
+# start dclaude on it in the box's tmux session for this directory, on the login slot the session
+# ran on here (the statusline's record for that session id, or --acct). It ends by confirming that
+# claude is up on that session id with a Discord thread. Paths match on both machines through the
+# /Users/bryan bridge, so nothing is rewritten. Every run appends to ~/.claude/state/lift.log.
 #
 # Usage:
 #   cd ~/dev/<project>
 #   scripts/lift-to-vps.sh                   # newest session in cwd
 #   scripts/lift-to-vps.sh <session-id>      # a specific session uuid
-#   scripts/lift-to-vps.sh -a --acct ent     # attach once it is up; other flags go to dclaude
+#   scripts/lift-to-vps.sh -a --acct ent     # attach once it is up, on the ent login; other flags go to dclaude
 #   scripts/lift-to-vps.sh --no-start        # carry code and transcript, print the resume command
+#   scripts/lift-to-vps.sh --verify          # only check that the box session for this cwd is up
 
 set -euo pipefail
 
+LOG="$HOME/.claude/state/lift.log"
+mkdir -p "$(dirname "$LOG")"
+printf '\n=== %s lift%s (cwd %s)\n' "$(date '+%F %T')" "$([ $# -eq 0 ] || printf ' %q' "$@")" "$PWD" >>"$LOG"
+exec 3>&1 4>&2 > >(tee -a "$LOG") 2>&1
+
 REMOTE="${LIFT_REMOTE:-${VPS_HOST:-devbox}}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SESSION_ID=""; ATTACH=0; START=1; DCLAUDE_ARGS=()
+SESSION_ID=""; ATTACH=0; START=1; VERIFY=0; ACCT=""; DCLAUDE_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    -a|--attach)             ATTACH=1; shift;;
-    --no-start)              START=0; shift;;
-    -h|--help)               sed -n '2,12p' "$0"; exit 0;;
-    --acct|--effort|--model) [ $# -ge 2 ] || { echo "lift: $1 needs a value" >&2; exit 2; }
-                             DCLAUDE_ARGS+=("$1" "$2"); shift 2;;
-    -*)                      DCLAUDE_ARGS+=("$1"); shift;;
-    *)                       SESSION_ID="$1"; shift;;
+    -a|--attach)      ATTACH=1; shift;;
+    --no-start)       START=0; shift;;
+    --verify)         VERIFY=1; shift;;
+    -h|--help)        sed -n '2,15p' "$0"; exit 0;;
+    --acct)           [ $# -ge 2 ] || { echo "lift: --acct needs team|ent" >&2; exit 2; }
+                      ACCT="$2"; shift 2;;
+    --effort|--model) [ $# -ge 2 ] || { echo "lift: $1 needs a value" >&2; exit 2; }
+                      DCLAUDE_ARGS+=("$1" "$2"); shift 2;;
+    -*)               DCLAUDE_ARGS+=("$1"); shift;;
+    *)                [ -z "$SESSION_ID" ] || { echo "lift: unexpected argument '$1' (the session id is already $SESSION_ID)" >&2; exit 2; }
+                      SESSION_ID="$1"; shift;;
   esac
 done
+case "$ACCT" in ""|team|ent) ;; *) echo "lift: --acct must be team or ent (got '$ACCT')" >&2; exit 2 ;; esac
 
 die() { echo "lift: $*" >&2; exit 1; }
 # the script comes on stdin; every argument is quoted for the remote login shell
 rsh() { local q; q=$(printf '%q ' "$@"); ssh "$REMOTE" "bash -l -s -- $q"; }
+
+# up = the box pane carries this session id with its prompt drawn (a dialog hides it) and the daemon has its thread
+verify() {
+  local thread
+  if thread=$(rsh "$NAME" "$SESSION_ID" "${LIFT_VERIFY_TIMEOUT:-90}" <<'EOF'
+name=$1 sid=$2 timeout=$3 t="=$1:"
+for _ in $(seq 1 $((timeout / 3))); do
+  if [ "$(tmux display-message -p -t "$t" '#{@claude_session_id}' 2>/dev/null)" = "$sid" ] \
+      && tmux capture-pane -p -t "$t" 2>/dev/null | grep -q 'bypass permissions on'; then
+    thread=$(curl -fsS -m 5 -G http://127.0.0.1:7777/sessions --data-urlencode "key=$name" -H "x-daemon-token: $DISCORD_DAEMON_TOKEN" 2>/dev/null \
+      | python3 -c 'import json, sys; print((json.load(sys.stdin).get("session") or {}).get("threadId") or "")' 2>/dev/null) || true
+    [ -z "$thread" ] || { echo "$thread"; exit 0; }
+  fi
+  sleep 3
+done
+echo "lift: the box session '$name' is not up on $sid after ${timeout}s; its pane shows:" >&2
+tmux capture-pane -p -t "$t" 2>/dev/null | grep -v '^$' | tail -15 >&2
+exit 1
+EOF
+  ); then
+    echo "  verified: $(date '+%T') claude is up on $SESSION_ID in tmux '$NAME' on $REMOTE, Discord thread $thread"
+  else
+    echo "lift: $(date '+%T') not verified (above); cvps to look"
+    return 1
+  fi
+}
 
 DIR="$HOME/.claude/projects/$(echo "$PWD" | sed 's/[^A-Za-z0-9]/-/g')"
 [ -d "$DIR" ] || die "no claude project dir for $PWD (expected $DIR)"
@@ -43,18 +82,34 @@ else
   SESSION_ID=$(basename "$JSONL" .jsonl)
 fi
 
+NAME=$(basename "$PWD")
+case "$(dirname "$PWD")" in *-wt) NAME="$(basename "$(dirname "$PWD")")-$NAME" ;; esac
+NAME=${NAME//[.:]/_}
+
+if [ "$VERIFY" = 1 ]; then
+  verify
+  exit
+fi
+
 if [ -n "${TMUX:-}" ] && tmux list-panes -a -F '#{@claude_session_id} #{pane_current_command}' 2>/dev/null \
     | awk -v s="$SESSION_ID" '$1 == s && $2 !~ /^-?(ba|z|da|fi)?sh$/ { f = 1 } END { exit !f }'; then
   die "session $SESSION_ID is still running in tmux: /exit it first, or run /lift inside it"
 fi
 
-NAME=$(basename "$PWD")
-case "$(dirname "$PWD")" in *-wt) NAME="$(basename "$(dirname "$PWD")")-$NAME" ;; esac
-NAME=${NAME//[.:]/_}
+if [ -z "$ACCT" ]; then
+  tier=$(python3 -c 'import json, sys; print((json.load(open(sys.argv[1])).get("slotPin") or {}).get("tier", ""))' \
+    "${TMPDIR:-/tmp}"/claude-statusline/"$SESSION_ID".json 2>/dev/null) || tier=""
+  case "$tier" in
+    team)       ACCT=team ;;
+    enterprise) ACCT=ent ;;
+    *)          die "no record of which login session $SESSION_ID ran on; rerun with --acct team|ent" ;;
+  esac
+fi
 
 echo "  cwd:      $PWD"
 echo "  session:  $SESSION_ID ($(du -h "$JSONL" | cut -f1))"
 echo "  remote:   $REMOTE"
+echo "  acct:     $ACCT"
 
 if TOP=$(git rev-parse --show-toplevel 2>/dev/null); then
   COMMON=$(cd "$(git rev-parse --git-common-dir)" && pwd)
@@ -101,7 +156,7 @@ if [ -d "$HOME/.claude/file-history/$SESSION_ID" ]; then
   rsync -aq "$HOME/.claude/file-history/$SESSION_ID/" "$REMOTE:.claude/file-history/$SESSION_ID/"
 fi
 
-RESUME="dclaude --resume $SESSION_ID"
+RESUME="dclaude --resume $SESSION_ID --acct $ACCT"
 [ ${#DCLAUDE_ARGS[@]} -eq 0 ] || RESUME="$RESUME$(printf ' %q' "${DCLAUDE_ARGS[@]}")"
 
 if [ "$START" = 0 ]; then
@@ -129,6 +184,8 @@ else
 fi
 EOF
 
-echo "  started:  tmux '$NAME' on $REMOTE, Discord thread '$NAME'"
+echo "  started:  $(date '+%T') tmux '$NAME' on $REMOTE"
+up=0; verify || up=1
 echo "  next:     cvps to attach, land to bring it back"
-[ "$ATTACH" = 0 ] || exec ssh -t "$REMOTE" "tmux attach -t $(printf %q "=$NAME")"
+[ "$ATTACH" = 0 ] || exec ssh -t "$REMOTE" "tmux attach -t $(printf %q "=$NAME")" >&3 2>&4
+exit "$up"
