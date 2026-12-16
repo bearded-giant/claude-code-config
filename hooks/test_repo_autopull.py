@@ -19,6 +19,10 @@ def sh(cwd, *args):
     subprocess.run(args, cwd=cwd, check=True, capture_output=True)
 
 
+def sh_out(cwd, *args):
+    return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
 def commit(repo, name):
     (Path(repo) / name).write_text(name)
     sh(repo, "git", "add", name)
@@ -52,6 +56,40 @@ def test_dirty_tracked_change_is_left_alone():
         r = mod.pull(local)
         assert r["action"] == "skip" and "dirty" in r["detail"], r
         assert not (local / "b").exists()
+
+
+def test_machine_local_edit_does_not_block_and_survives():
+    with tempfile.TemporaryDirectory() as tmp:
+        local = setup(tmp)
+        (local / ".carry-skip").write_text("# machine-local\na\n")
+        (local / "a").write_text("this machine's copy")
+        r = mod.pull(local)
+        assert r["action"] == "pulled", r
+        assert (local / "b").exists()
+        assert (local / "a").read_text() == "this machine's copy"
+
+
+def test_machine_local_file_changed_upstream_keeps_this_machines_copy():
+    with tempfile.TemporaryDirectory() as tmp:
+        local = setup(tmp)
+        other = Path(tmp) / "other"
+        (other / "a").write_text("upstream edit")
+        sh(other, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "a2")
+        sh(other, "git", "push", "-q", "origin", "main")
+        (local / ".carry-skip").write_text("a\n")
+        (local / "a").write_text("this machine's copy")
+        r = mod.pull(local)
+        assert r["action"] == "pulled", r
+        assert (local / "a").read_text() == "this machine's copy"
+        assert sh_out(local, "git", "show", "HEAD:a") == "upstream edit"
+
+
+def test_machine_local_list_does_not_hide_other_edits():
+    with tempfile.TemporaryDirectory() as tmp:
+        local = setup(tmp)
+        (local / ".carry-skip").write_text("b\n")
+        (local / "a").write_text("edit")
+        assert mod.pull(local)["action"] == "skip"
 
 
 def test_untracked_file_does_not_block():

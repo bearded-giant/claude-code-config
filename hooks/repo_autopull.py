@@ -61,6 +61,14 @@ def default_branch(repo, remote):
     return ""
 
 
+def machine_local(repo):
+    try:
+        lines = (repo / ".carry-skip").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return set()
+    return {s for s in (line.strip() for line in lines) if s and not s.startswith("#")}
+
+
 def pull(repo):
     name = repo.name
     if not (repo / ".git").exists():
@@ -81,10 +89,20 @@ def pull(repo):
         return {"repo": name, "action": "current", "detail": ""}
     if ahead:
         return {"repo": name, "action": "skip", "detail": f"diverged {ahead} ahead, {behind} behind {upstream}"}
-    if out(repo, "status", "--porcelain", "--untracked-files=no"):
+    local = machine_local(repo)
+    changed = [line[3:] for line in git(repo, "status", "--porcelain", "--untracked-files=no").stdout.splitlines()]
+    if any(p not in local for p in changed):
         return {"repo": name, "action": "skip", "detail": f"dirty, {behind} behind {upstream}"}
     before = out(repo, "rev-parse", "--short", "HEAD")
-    merged = git(repo, "merge", "-q", "--ff-only", "@{u}")
+    # each machine rewrites its .carry-skip files; they step aside for the merge and come back after it
+    kept = {p: (repo / p).read_bytes() for p in changed if (repo / p).is_file()}
+    try:
+        if kept:
+            git(repo, "checkout", "--", *kept)
+        merged = git(repo, "merge", "-q", "--ff-only", "@{u}")
+    finally:
+        for p, data in kept.items():
+            (repo / p).write_bytes(data)
     if merged.returncode != 0:
         return {"repo": name, "action": "fail", "detail": merged.stderr.strip()[:200]}
     after = out(repo, "rev-parse", "--short", "HEAD")
