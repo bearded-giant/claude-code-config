@@ -296,6 +296,65 @@ def test_watch_github_seeds_then_reports_new_merges_and_releases():
     assert len(mod.queued("lab")) == 2 and seen["prod"]["ai-reports"] == "v0.1.228"
 
 
+def transcript(sid, entries):
+    path = TMP / "projects" / "-w-lane" / f"{sid}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(e) + "\n" for e in entries))
+    return path
+
+
+def test_knows_finds_a_fact_the_lane_already_saw():
+    mod.PROJECTS = TMP / "projects"
+    mod.lane_tasks.run = lambda *a, **k: (
+        0,
+        (
+            "%174\tmain ow\t/w/main\tow-sid\n"
+            "%160\tmcp-parity-and-build wt\t/w/mcp-parity-and-build\tlane-sid"
+        ),
+    )
+    transcript(
+        "lane-sid",
+        [
+            {"type": "queue-operation", "content": "v0.1.234 queued"},
+            {
+                "type": "user",
+                "timestamp": "2026-12-16T04:48:15Z",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "content": "release v0.1.234 26d613a green",
+                        }
+                    ]
+                },
+            },
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-16T04:48:24Z",
+                "message": {
+                    "content": [
+                        {"type": "text", "text": "#304 released as `v0.1.234`."}
+                    ]
+                },
+            },
+        ],
+    )
+    for target in (
+        "%160",
+        "lane-sid",
+        "mcp-parity-and-build",
+        "mcp-parity-and-build-80",
+    ):
+        lane, hits = mod.knows(target, ["v0.1.234"])
+        assert lane and lane["pane"] == "%160", target
+        assert [h[1] for h in hits] == ["tool result", "assistant"], target
+    _, hits = mod.knows("%160", ["V0.1.234", "#304"])
+    assert len(hits) == 1 and "released" in hits[0][2]
+    _, hits = mod.knows("%160", ["v0.1.235"])
+    assert hits == []
+    assert mod.knows("nope", ["x"]) == (None, None)
+
+
 def main():
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

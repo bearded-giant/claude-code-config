@@ -15,12 +15,12 @@ Events since the last tick:
 
 What each event asks:
 - hold: a timed wait came due. Check its trigger the way the brief's Holds and triggers table says, then take the action that row names. If the trigger has not landed yet, schedule it again (below) with a note that says what to check and what to do.
-- pr_merged, release: something a session waits on may have landed. Match it against the brief's holds and your state; if a live session waits on it, send that session one factual line.
+- pr_merged, release: something a session waits on may have landed. Match it against the brief's holds and your state; if a live session waits on it and `--knows` shows it has not seen it, send that session one factual line.
 - reset: the context reset left a pane alone (its wrap said no, it named no ready handoff, or Claude did not exit). Look at that pane (`tmux capture-pane -p -t <pane>`) and notify Bryan with the one thing he has to do, unless your state shows you already did.
 - heartbeat, manual: sweep. Read the tracker's head, ListAgents, the last lines of `~/.local/state/claude-context-reset/events.log` and `~/.local/state/claude-overwatch/events.log`, and the brief's holds. Act only on what changed since your state.
 
 How you act, and nothing else:
-- Tell a live session one fact: SendMessage (ListAgents gives the names). Only when something it waits on landed, one factual line, once.
+- Tell a live session one fact: SendMessage (ListAgents gives the names). Only when something it waits on landed, one factual line, once. Before every send, check that session's transcript: `python3 {{tick}} --knows <pane, worktree or agent name> <term> [<term>...]`, with terms specific to the fact (a version such as `v0.1.234`, a PR such as `#304` with `merged`). Exit 0 lists dated mentions, the first one being when the lane saw it; if it saw the fact, do not send, and note in your state that it already knew. Send only on exit 1 (no mention). Exit 2 means no transcript was found: send.
 - Notify Bryan: `osascript -e 'display notification "<text>" with title "overwatch"'`. Only for a session started, a step of his that is now unblocked, a timed hold that failed, or a reset that needs him.
 - Schedule a later check: `python3 {{tick}} --hold {{name}} "<YYYY-MM-DD HH:MM local, or +30m, +2h, +1d>" "<what to check, and what to do when it lands>"`. `--holds {{name}}` lists them, `--drop-hold {{name}} <id>` drops one. Never CronCreate, ScheduleWakeup or /loop: they die when this run ends.
 - Edit the tracker's hand sections and publish it, only as the brief says and only when a row changed.

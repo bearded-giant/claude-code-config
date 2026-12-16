@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# usage: overwatch_tick.py --loop [seconds] | --once | --run <name> [text] | --event <name> <kind> <text> | --hold <name> <when> <note> | --holds <name> | --drop-hold <name> <id> | --status <name>
+# usage: overwatch_tick.py --loop [seconds] | --once | --run <name> [text] | --event <name> <kind> <text> | --hold <name> <when> <note> | --holds <name> | --drop-hold <name> <id> | --status <name> | --knows <pane|session|worktree|agent> <term>...
 import fcntl
 import json
 import os
@@ -20,6 +20,7 @@ import lane_tasks  # pylint: disable=wrong-import-position
 PROMPT = ROOT / "config" / "overwatch_tick.md"
 BASE = lane_tasks.STATE / "tick"
 SERVERS = Path.home() / ".claude.json"
+PROJECTS = Path.home() / ".claude" / "projects"
 MODELS = {"o": "opus", "f": "fable", "s": "sonnet"}
 STATE_CAP = 4096
 KEEP_RUNS = 50
@@ -423,6 +424,85 @@ def run_tick(name, cfg, events, now):
         return ok
 
 
+def lane_of(target):
+    _, out = lane_tasks.run(
+        "tmux",
+        "list-panes",
+        "-a",
+        "-F",
+        "#{pane_id}\t#{window_name}\t#{pane_current_path}\t#{@claude_session_id}",
+    )
+    lanes = []
+    for ln in out.splitlines():
+        parts = ln.split("\t")
+        if len(parts) == 4 and parts[3]:
+            lanes.append(dict(zip(("pane", "window", "path", "sid"), parts)))
+    base = target.rsplit("-", 1)[0]
+    for test in (
+        lambda x: target in (x["pane"], x["sid"]),
+        lambda x: target == Path(x["path"]).name,
+        lambda x: base == Path(x["path"]).name,
+        lambda x: target in x["window"],
+    ):
+        hit = next((x for x in lanes if test(x)), None)
+        if hit:
+            return hit
+    return None
+
+
+def said(e):
+    c = (e.get("message") or {}).get("content")
+    if isinstance(c, str):
+        return ("message" if "<cross-session-message" in c else "user"), c
+    parts, role = [], "assistant" if e.get("type") == "assistant" else "user"
+    for x in c or []:
+        if not isinstance(x, dict):
+            continue
+        if x.get("type") == "text":
+            parts.append(x.get("text", ""))
+        elif x.get("type") == "tool_use":
+            parts.append(json.dumps(x.get("input")))
+        elif x.get("type") == "tool_result":
+            v = x.get("content")
+            parts.append(v if isinstance(v, str) else json.dumps(v))
+            role = "tool result"
+    return role, "\n".join(parts)
+
+
+def knows(target, terms):
+    lane = lane_of(target)
+    if not lane:
+        return None, None
+    path = next(PROJECTS.glob(f"*/{lane['sid']}.jsonl"), None)
+    if not path:
+        return lane, None
+    low = [t.lower() for t in terms]
+    hits = []
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for ln in fh:
+            if not all(t in ln.lower() for t in low):
+                continue
+            try:
+                e = json.loads(ln)
+            except ValueError:
+                continue
+            if e.get("type") not in ("user", "assistant"):
+                continue
+            role, text = said(e)
+            flat = " ".join(text.split())
+            at = flat.lower().find(low[0])
+            if at < 0 or not all(t in flat.lower() for t in low):
+                continue
+            ts = e.get("timestamp", "")
+            when = (
+                datetime.fromisoformat(ts).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+                if ts
+                else "?"
+            )
+            hits.append((when, role, flat[max(0, at - 120) : at + 160]))
+    return lane, hits
+
+
 def once(now=None, force=None):
     for name, entry in instances().items():
         t = now or time.time()
@@ -528,6 +608,20 @@ def main():
             print(f"{h['id']}\t{stamp(h['due'])}\t{h['note']}")
     elif a[:1] == ["--drop-hold"] and len(a) > 2:
         print("dropped" if drop_hold(a[1], a[2]) else "no such hold")
+    elif a[:1] == ["--knows"] and len(a) > 2:
+        lane, hits = knows(a[1], a[2:])
+        if lane is None or hits is None:
+            print(
+                f"no transcript for lane {a[1]!r}"
+                + (f" (session {lane['sid']})" if lane else "")
+            )
+            sys.exit(2)
+        print(
+            f"lane {lane['pane']} {lane['window']}, session {lane['sid']}: {len(hits)} mentions of {' + '.join(a[2:])}"
+        )
+        for when, role, text in hits[:1] + hits[1:][-4:]:
+            print(f"  {when} {role}: {text}")
+        sys.exit(0 if hits else 1)
     elif a[:1] == ["--status"] and len(a) > 1:
         status(a[1])
     else:
