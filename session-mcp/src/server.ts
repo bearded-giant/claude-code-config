@@ -16,6 +16,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { DaemonClient } from './daemon-client.ts'
+import { parentArgv, startedAsChannel } from './channel.ts'
 import { createHash, randomBytes } from 'crypto'
 import { basename } from 'path'
 
@@ -280,8 +281,8 @@ mcp.setNotificationHandler(
   },
 )
 
-// `claude mcp list` boots this server only to health-check it; a probe that registered would open a thread per check
-if (process.env.DISCORD_SESSION_PROBE !== '1') {
+// only dclaude loads this server as a channel; any other claude (mcp list, a plain run) would get a thread it never reads
+if (startedAsChannel(parentArgv())) {
   void registerAndStream().catch(err => {
     process.stderr.write(`session-mcp: register failed: ${err}\n`)
   })

@@ -69,7 +69,7 @@ DM the bot. Sessions never read DMs; DMs are control only.
 | `send <label> <text>` | message that session without opening its thread; the text also shows in the thread |
 | `tail <label> [n]` | last n inbox events |
 | `kill <label\|id>` | hard-remove the registry entry and archive the thread |
-| `prune` | drop every dormant entry at once (their threads are archived already); the daemon also drops dormant entries on its own after `DORMANT_PRUNE_DAYS` (default 14). Plain `claude` runs on the box register too, since the user-scope `discord` server starts with every session, so throwaway or health-check runs leave dormant entries behind; `DISCORD_SESSION_PROBE=1` keeps a run out of the registry |
+| `prune` | drop every dormant entry at once (their threads are archived already); the daemon also drops dormant entries on its own after `DORMANT_PRUNE_DAYS` (default 14). |
 | `restart <label\|id>\|all [--force] [--dry-run]` | relaunch claude in its tmux pane on the same transcript, `--acct`/`--effort`/`--model` and Discord thread; a pane mid-turn, waiting on a question, or running a background shell restarts once idle unless `--force`. `remote-control` is skipped: it asks to enable and pick a spawn mode on every start, so restart it by hand; a relaunch that fails leaves a shell with the error in the pane |
 
 The relpath is relative to the bridged home, so `start dev/python/cc-wt/master --acct ent` starts the monolith session. The tmux session and the Discord thread take the directory's name (worktree dirs: `<base>-wt-<branch>`), the same name `cvps` uses, so `cvps` from that directory on the laptop attaches to the session the phone started. `start` into a directory whose tmux session already exists reports the clash and creates nothing. `start` has no resume; a phone-started session is always fresh.
@@ -135,7 +135,7 @@ The worktree prefix functions from dotfiles load on the box with their bases und
 
 ## Managing sessions and the daemon
 
-A registry entry is `active` while its session-mcp heartbeats and `dormant` after the claude process exits or the heartbeat lapses. Dormant entries keep their thread id (for `CLAUDE_SESSION_ID` reattach), archive their thread, and stay in `list` tagged `(dormant)`. Only the `kill` DM removes an entry for good. Every `claude` run on the box, `claude auth login` included, registers and leaves a dormant entry behind; expected. The exception is a health check: the statusline's MCP chip and setup run `claude mcp list` with `DISCORD_SESSION_PROBE=1`, which makes session-mcp skip registration. Set it on any other `claude mcp list` you script on the box.
+A registry entry is `active` while its session-mcp heartbeats and `dormant` after the claude process exits or the heartbeat lapses. Dormant entries keep their thread id (for `CLAUDE_SESSION_ID` reattach), archive their thread, and stay in `list` tagged `(dormant)`. Only the `kill` DM removes an entry for good. Only sessions started by `dclaude` register: session-mcp checks that the claude above it runs with `server:discord`, so `claude mcp list`, `claude auth login` and plain `claude` runs open no thread and leave no entry.
 
 Shipping a change to the box after a push to `claude-code-config`:
 
