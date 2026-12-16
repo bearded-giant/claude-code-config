@@ -4,7 +4,7 @@ set -u
 cmd="${1:-status}"
 AGENTS="$HOME/Library/LaunchAgents"
 LOGS="$HOME/.local/state/claude-overwatch"
-LOOPS=("reset|$HOME/.claude/hooks/context_reset.py|15" "lanes|$HOME/.claude/scripts/lane_tasks.py|20")
+LOOPS=("reset|$HOME/.claude/hooks/context_reset.py|15" "lanes|$HOME/.claude/scripts/lane_tasks.py|20" "tick|$HOME/.claude/scripts/overwatch_tick.py|60")
 
 plist_of() { echo "$AGENTS/com.beardedgiant.overwatch-$1.plist"; }
 

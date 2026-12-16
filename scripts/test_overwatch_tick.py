@@ -1,0 +1,306 @@
+import fcntl
+import importlib.util
+import json
+import os
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+TMP = Path(tempfile.mkdtemp())
+os.environ["OVERWATCH_STATE"] = str(TMP / "state")
+os.environ["CONTEXT_RESET_STATE"] = str(TMP / "reset")
+
+
+def load(name) -> Any:
+    spec = importlib.util.spec_from_file_location(
+        name, Path(__file__).with_name(f"{name}.py")
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+mod = load("overwatch_tick")
+CFG = TMP / "overwatch.json"
+CFG.write_text(
+    json.dumps(
+        {
+            "lab": {
+                "tmux_session": "lab",
+                "repos": [],
+                "tick": {"brief": "/notes/brief.md", "mcp": ["doit"]},
+            },
+            "plain": {"tmux_session": "plain"},
+        }
+    )
+)
+mod.lane_tasks.CONFIG = CFG
+mod.context_reset.USAGE = TMP / "no-usage.json"
+mod.SERVERS = TMP / "claude.json"
+mod.SERVERS.write_text(
+    json.dumps(
+        {
+            "mcpServers": {
+                "doit": {"type": "stdio", "command": "node"},
+                "splunk": {"type": "http", "url": "x"},
+            }
+        }
+    )
+)
+notes: list = []
+mod.notify = notes.append
+calls: list = []
+
+
+def fresh_state():
+    for p in sorted((TMP / "state").rglob("*"), reverse=True):
+        if p.is_file():
+            p.unlink()
+    notes.clear()
+    calls.clear()
+
+
+def fake_call(rc=0, result="nothing to do", is_error=False):
+    def call(cmd, text, cwd, env, timeout):
+        calls.append(
+            {"cmd": cmd, "text": text, "cwd": cwd, "env": env, "timeout": timeout}
+        )
+        out = json.dumps(
+            [
+                {"type": "system", "subtype": "init"},
+                {
+                    "type": "result",
+                    "result": result,
+                    "is_error": is_error,
+                    "total_cost_usd": 0.42,
+                    "num_turns": 3,
+                },
+            ]
+        )
+        return rc, out, ""
+
+    return call
+
+
+def test_only_entries_with_a_tick_block_are_instances():
+    assert list(mod.instances()) == ["lab"]
+    assert mod.settings(mod.instances()["lab"])["heartbeat_minutes"] == 60
+
+
+def test_parse_when_reads_offsets_and_local_times():
+    now = 1_000_000.0
+    assert mod.parse_when("+30m", now) == now + 1800
+    assert mod.parse_when("+2h", now) == now + 7200
+    assert mod.parse_when("+1d", now) == now + 86400
+    assert (
+        mod.parse_when("2026-12-16 05:47") == datetime(2026, 12, 16, 5, 47).timestamp()
+    )
+
+
+def test_enqueue_dedupes_by_key():
+    fresh_state()
+    assert mod.enqueue("lab", "hold", "a", key="k")
+    assert mod.enqueue("lab", "hold", "again", key="k") is None
+    assert mod.enqueue("lab", "reset", "b")
+    assert [e["kind"] for e in mod.queued("lab")] == ["hold", "reset"]
+
+
+def test_a_hold_comes_due_once_as_an_event():
+    fresh_state()
+    now = time.time()
+    hid = mod.add_hold("lab", "+1m", "check retry errors", now=now)
+    mod.release_holds("lab", now)
+    assert not mod.queued("lab")
+    mod.release_holds("lab", now + 61)
+    mod.release_holds("lab", now + 62)
+    events = mod.queued("lab")
+    assert len(events) == 1 and events[0]["kind"] == "hold"
+    assert f"hold {hid}" in events[0]["text"]
+    assert mod.read_json(mod.home("lab") / "holds.json", None) == []
+
+
+def test_drop_hold_removes_only_that_hold():
+    fresh_state()
+    a = mod.add_hold("lab", "+1h", "a")
+    b = mod.add_hold("lab", "+2h", "b")
+    assert mod.drop_hold("lab", a) and not mod.drop_hold("lab", "nope")
+    assert [h["id"] for h in mod.read_json(mod.home("lab") / "holds.json", [])] == [b]
+
+
+def test_due_respects_gap_backoff_and_hourly_cap():
+    cfg = mod.settings({"tick": {"min_gap_seconds": 100, "max_per_hour": 2}})
+    ev = [{"id": "1"}]
+    now = 10_000.0
+    assert not mod.due(cfg, {}, [], now)
+    assert mod.due(cfg, {}, ev, now)
+    assert not mod.due(cfg, {"last_start": now - 50}, ev, now)
+    assert not mod.due(cfg, {"last_start": now - 150, "fails": 1}, ev, now)
+    assert mod.due(cfg, {"last_start": now - 250, "fails": 1}, ev, now)
+    assert not mod.due(cfg, {"starts": [now - 10, now - 20]}, ev, now)
+
+
+def test_heartbeat_waits_for_a_quiet_interval():
+    fresh_state()
+    cfg = mod.settings({})
+    now = 50_000.0
+    mod.heartbeat("lab", cfg, {"born": now - 60}, now)
+    assert not mod.queued("lab")
+    mod.heartbeat("lab", cfg, {"born": now - 3601}, now)
+    assert [e["kind"] for e in mod.queued("lab")] == ["heartbeat"]
+
+
+def test_once_runs_a_tick_and_drains_on_success():
+    fresh_state()
+    mod.call = fake_call()
+    mod.lane_tasks.facts = lambda *a: {"prod": [], "open": [], "merged": []}
+    mod.lane_tasks.panes = lambda s: []
+    mod.enqueue("lab", "manual", "run requested")
+    mod.once(now=time.time())
+    assert len(calls) == 1 and not mod.queued("lab")
+    seen = mod.read_json(mod.home("lab") / "seen.json", {})
+    assert seen["fails"] == 0 and seen["last_tick"]
+    rec = json.loads((mod.home("lab") / "ticks.jsonl").read_text().splitlines()[-1])
+    assert rec["ok"] and rec["cost"] == 0.42 and rec["events"] == ["manual"]
+
+
+def test_a_failed_tick_keeps_its_events_and_notifies():
+    fresh_state()
+    mod.call = fake_call(rc=1, is_error=True)
+    mod.enqueue("lab", "reset", "%1: wrap named no ready handoff")
+    mod.once(now=time.time())
+    assert len(mod.queued("lab")) == 1
+    assert mod.read_json(mod.home("lab") / "seen.json", {})["fails"] == 1
+    assert notes and "failed 1 times" in notes[0]
+
+
+def test_run_tick_builds_a_headless_command():
+    fresh_state()
+    mod.call = fake_call()
+    (mod.home("lab") / "state.md").write_text("watching ai-reports#299")
+    ev = [
+        {
+            "id": "e1",
+            "at": time.time(),
+            "kind": "pr_merged",
+            "text": "ai-reports#299 merged",
+        }
+    ]
+    os.environ["TMUX"] = "/tmp/tmux-x"
+    try:
+        assert mod.run_tick(
+            "lab", mod.settings(mod.instances()["lab"]), ev, time.time()
+        )
+    finally:
+        del os.environ["TMUX"]
+    c = calls[0]
+    cmd = c["cmd"]
+    assert cmd[1] == "-p" and cmd[cmd.index("--model") + 1] == "opus"
+    assert cmd[cmd.index("--permission-mode") + 1] == "bypassPermissions"
+    assert json.loads(cmd[cmd.index("--settings") + 1]) == {"disableAllHooks": True}
+    assert "--strict-mcp-config" in cmd and "--no-session-persistence" in cmd
+    assert c["env"]["CLAUDE_SECURESTORAGE_CONFIG_DIR"].endswith(".claude-ent")
+    assert "TMUX" not in c["env"]
+    assert (
+        "ai-reports#299 merged" in c["text"] and "watching ai-reports#299" in c["text"]
+    )
+    assert "/notes/brief.md" in c["text"] and "{{" not in c["text"]
+    mcp = Path(cmd[cmd.index("--mcp-config") + 1])
+    assert json.loads(mcp.read_text()) == {
+        "mcpServers": {"doit": {"type": "stdio", "command": "node"}}
+    }
+    assert oct(mcp.stat().st_mode & 0o777) == "0o600"
+
+
+def test_run_tick_skips_while_another_holds_the_lock():
+    fresh_state()
+    mod.call = fake_call()
+    with open(mod.home("lab") / "tick.lock", "a+", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        assert mod.run_tick("lab", mod.settings({}), [], time.time()) is None
+    assert not calls
+
+
+def test_state_over_the_cap_asks_to_be_trimmed():
+    fresh_state()
+    (mod.home("lab") / "state.md").write_text("x" * 5000)
+    text = mod.prompt_for("lab", mod.settings({}), [], time.time())
+    assert "over 4096: trim it" in text
+
+
+def test_watch_reset_reads_new_notify_lines_only():
+    fresh_state()
+    log = Path(os.environ["CONTEXT_RESET_STATE"]) / "events.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("2026-12-15 13:49:23 notify %9: old one\n")
+    mod.lane_tasks.run = lambda *a, **k: (0, "%1\n%2")
+    seen: dict = {}
+    entry = {"tmux_session": "lab"}
+    mod.watch_reset("lab", entry, seen)
+    assert not mod.queued("lab")
+    with open(log, "a", encoding="utf-8") as fh:
+        fh.write("2026-12-15 20:49:16 %1 abc at 19: asked to wrap\n")
+        fh.write(
+            "2026-12-15 20:50:25 notify %1: wrap named no ready handoff; not cleared\n"
+        )
+        fh.write("2026-12-15 20:51:00 notify %7: pane in another session\n")
+        fh.write("2026-12-15 20:52:00 notify %2: half a li")
+    mod.watch_reset("lab", entry, seen)
+    assert [e["text"] for e in mod.queued("lab")] == [
+        "%1: wrap named no ready handoff; not cleared"
+    ]
+    with open(log, "a", encoding="utf-8") as fh:
+        fh.write("ne\n")
+    mod.watch_reset("lab", entry, seen)
+    assert mod.queued("lab")[-1]["text"] == "%2: half a line"
+
+
+def test_watch_github_seeds_then_reports_new_merges_and_releases():
+    fresh_state()
+    cfg = mod.settings({"tick": {"poll_seconds": 0}})
+    merged = [
+        {
+            "ref": "ai-reports#297",
+            "title": "old",
+            "merged": "16:00",
+            "release": "v0.1.227",
+        }
+    ]
+    prod = [("ai-reports", "v0.1.227")]
+    mod.lane_tasks.facts = lambda *a: {"prod": prod, "open": [], "merged": list(merged)}
+    mod.lane_tasks.panes = lambda s: []
+    seen: dict = {}
+    mod.watch_github("lab", {"tmux_session": "lab"}, cfg, seen, 1.0)
+    assert not mod.queued("lab")
+    merged.insert(
+        0,
+        {
+            "ref": "ai-reports#299",
+            "title": "error rate by type",
+            "merged": "17:30",
+            "release": "",
+        },
+    )
+    prod[0] = ("ai-reports", "v0.1.228")
+    mod.watch_github("lab", {"tmux_session": "lab"}, cfg, seen, 2.0)
+    texts = [e["text"] for e in mod.queued("lab")]
+    assert texts == [
+        "ai-reports#299 error rate by type merged 17:30",
+        "ai-reports production now v0.1.228 (was v0.1.227)",
+    ]
+    prod[0] = ("ai-reports", "unreachable")
+    mod.watch_github("lab", {"tmux_session": "lab"}, cfg, seen, 3.0)
+    assert len(mod.queued("lab")) == 2 and seen["prod"]["ai-reports"] == "v0.1.228"
+
+
+def main():
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            fn()
+    print("ok")
+
+
+if __name__ == "__main__":
+    main()
