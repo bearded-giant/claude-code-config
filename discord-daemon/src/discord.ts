@@ -11,12 +11,15 @@ import {
   type ThreadChannel,
   type TextChannel,
   type Interaction,
+  type ButtonInteraction,
+  type StringSelectMenuInteraction,
 } from 'discord.js'
 import { mkdirSync, writeFileSync, statSync, realpathSync } from 'fs'
 import { join, sep } from 'path'
 import { STATE_DIR, INBOX_DIR, SESSIONS_CHANNEL_ID, getDiscordToken, MOCK_DISCORD } from './config.ts'
 import { answerAsk } from './ask.ts'
-import { parseThreadCommand, runThreadCommand } from './thread-commands.ts'
+import { currentMenu, menuAction, MENU_KEYS, parseThreadCommand, runThreadCommand, type MenuAction } from './thread-commands.ts'
+import { menuComponents, parseMenuId } from './menu-ui.ts'
 import { readAccess, saveAccess, pruneExpired, drainApprovals } from './access.ts'
 import { registry } from './registry.ts'
 import { handleControlDM } from './control.ts'
@@ -75,6 +78,12 @@ export class DiscordBot {
     })
 
     this.client.on('interactionCreate', (interaction: Interaction) => {
+      if ((interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith('menu:')) {
+        void this.handleMenuInteraction(interaction).catch(err =>
+          process.stderr.write(`daemon: menu interaction error: ${err}\n`)
+        )
+        return
+      }
       if (!interaction.isButton()) return
       void this.handlePermissionButton(interaction).catch(err =>
         process.stderr.write(`daemon: permission button error: ${err}\n`)
@@ -345,6 +354,24 @@ export class DiscordBot {
     }).catch(() => {})
   }
 
+  private async handleMenuInteraction(interaction: ButtonInteraction | StringSelectMenuInteraction): Promise<void> {
+    const id = parseMenuId(interaction.customId)
+    if (!id) return
+    if (!readAccess().allowFrom.includes(interaction.user.id)) {
+      await interaction.reply({ content: 'Not authorized.', ephemeral: true }).catch(() => {})
+      return
+    }
+    const picked = interaction.isStringSelectMenu() ? interaction.values[0] : undefined
+    const action: MenuAction | null =
+      id.kind === 'refresh' ? { refresh: true }
+      : id.kind === 'key' ? (MENU_KEYS.has(id.arg) ? { key: id.arg } : null)
+      : picked ? { pick: picked } : null
+    if (!action) return
+    await interaction.deferUpdate().catch(() => {})
+    const content = await menuAction(id.sessionId, action)
+    await interaction.editReply({ content, components: menuComponents(currentMenu(id.sessionId), id.sessionId) }).catch(() => {})
+  }
+
   private sessionLabel(sessionId: string): string {
     return registry.get(sessionId)?.label ?? sessionId.slice(0, 8)
   }
@@ -399,7 +426,8 @@ export class DiscordBot {
       if (access.ackReaction) void msg.react(access.ackReaction).catch(() => {})
       const cmd = atts.length === 0 ? parseThreadCommand(content) : null
       if (cmd) {
-        const say = (text: string) => void msg.reply(text).catch(() => {})
+        const say = (text: string) =>
+          void msg.reply({ content: text, components: menuComponents(currentMenu(sess.sessionId), sess.sessionId) }).catch(() => {})
         const reply = runThreadCommand(cmd, sess, say)
         if (reply) say(reply)
         return

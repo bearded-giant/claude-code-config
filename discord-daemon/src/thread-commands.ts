@@ -301,6 +301,48 @@ export function pickFromMenu(pane: string, line: string, later: (msg: string) =>
   return ''
 }
 
+export type MenuView = { items: { key: string; label: string }[]; selected: string }
+
+export function currentMenu(sessionId: string): MenuView | null {
+  const pane = paneForSession(sessionId)
+  const m = pane ? readMenu(pane) : null
+  if (!m) return null
+  return {
+    items: m.menu.items.map(i => ({ key: menuKey(i.label), label: i.label.replace(/\s{2,}/g, ' · ') })),
+    selected: menuKey(m.lines[m.menu.pointer]!),
+  }
+}
+
+export const MENU_KEYS = new Set(['Up', 'Down', 'Enter', 'Escape'])
+const KEY_MS = 700
+export type MenuAction = { key: string } | { pick: string } | { refresh: true }
+
+export async function menuActionOnPane(pane: string, action: MenuAction): Promise<string> {
+  let header = ''
+  if ('key' in action) {
+    if (!MENU_KEYS.has(action.key) || !sendKeys(pane, [[action.key]])) return 'sending keys to the pane failed'
+    await sleep(KEY_MS)
+  } else if ('pick' in action) {
+    const m = readMenu(pane)
+    const target = m?.menu.items.find(i => menuKey(i.label) === action.pick)
+    if (!m || !target) {
+      header = m ? 'that row is not in the open menu any more' : 'no menu is open any more'
+    } else {
+      const label = `\`${target.label.replace(/\s{2,}/g, ' · ')}\``
+      const err = await stepTo(pane, action.pick, target.line > m.menu.pointer)
+      header = err ? `${label}: ${err}` : `picked ${label}`
+      await sleep(KEY_MS)
+    }
+  }
+  return screen(pane, header)
+}
+
+// buttons and the dropdown act on the pane, then hand back the screen so the message refreshes in place
+export async function menuAction(sessionId: string, action: MenuAction): Promise<string> {
+  const pane = paneForSession(sessionId)
+  return pane ? menuActionOnPane(pane, action) : 'no running claude for this thread'
+}
+
 function sendLine(pane: string, line: string, later: (msg: string) => void): string {
   if (!typeLine(pane, line)) return `\`${line}\`: typing into the pane failed`
   echoScreen(pane, later)
