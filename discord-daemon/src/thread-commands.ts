@@ -147,13 +147,30 @@ export function pickItem(labels: string[], query: string): number | string {
   return hits[0]!
 }
 
+// the sign-in redirect goes to localhost on whatever device opened the link, but the listener is on the box
+export function authHint(urls: string[]): string {
+  for (const u of urls) {
+    let port = ''
+    try {
+      const redirect = new URL(u).searchParams.get('redirect_uri')
+      const r = redirect ? new URL(redirect) : null
+      if (r && (r.hostname === 'localhost' || r.hostname === '127.0.0.1')) port = r.port
+    } catch {
+      continue
+    }
+    if (port) return `after signing in, the browser lands on a failed \`localhost:${port}\` page: send \`!callback <that address>\`. On the laptop, run \`ssh -N -L ${port}:localhost:${port} devbox\` before opening the link and the redirect finishes by itself.`
+  }
+  return ''
+}
+
 export function formatScreen(raw: string, header = ''): string {
   const all = stripAnsi(raw).split('\n').map(l => l.trimEnd()).filter((l, i, a) => l || (i > 0 && a[i - 1]))
   const menu = parseMenu(all)
   const lines = menu ? all.slice(menu.start) : all
   while (lines.length && !lines[0]) lines.shift()
   while (lines.length && !lines.at(-1)) lines.pop()
-  const head = [header, ...extractUrls(lines).map(u => `<${u}>`)].filter(Boolean).join('\n').slice(0, MAX_MSG)
+  const urls = extractUrls(lines)
+  const head = [header, authHint(urls), ...urls.map(u => `<${u}>`)].filter(Boolean).join('\n').slice(0, MAX_MSG)
   let room = MAX_MSG - head.length - (head ? 1 : 0) - '```\n\n```'.length
   const kept: string[] = []
   for (let i = lines.length - 1; i >= 0; i--) {

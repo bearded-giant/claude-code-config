@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { extractUrls, formatScreen, formatUsage, menuKey, menuRefusal, parseMenu, parseThreadCommand, pickItem, runThreadCommand } from './thread-commands.ts'
+import { authHint, extractUrls, formatScreen, formatUsage, menuKey, menuRefusal, parseMenu, parseThreadCommand, pickItem, runThreadCommand } from './thread-commands.ts'
 
 describe('parseThreadCommand', () => {
   test('slash command with args becomes one line', () => {
@@ -274,5 +274,25 @@ describe('menus', () => {
     const out = formatScreen(MCP_LIST)
     expect(out).not.toContain('some transcript line above')
     expect(out).toContain('❯ ✔ discord')
+  })
+})
+
+describe('authHint', () => {
+  const link = 'https://auth.example.test/authorize?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A50970%2Fcallback&state=s'
+
+  test('a sign-in link with a localhost redirect gets the callback hint', () => {
+    const hint = authHint([link])
+    expect(hint).toContain('`localhost:50970`')
+    expect(hint).toContain('`!callback <that address>`')
+    expect(hint).toContain('`ssh -N -L 50970:localhost:50970 devbox`')
+  })
+
+  test('other links get none', () => {
+    expect(authHint(['https://code.claude.com/docs/en/mcp', 'not a url'])).toBe('')
+  })
+
+  test('the screen echo carries it above the link', () => {
+    const out = formatScreen(`  Opening the sign-in page:\n  ${link}\n  Waiting for the browser...`)
+    expect(out.indexOf('!callback')).toBeLessThan(out.indexOf(`<${link}>`))
   })
 })
