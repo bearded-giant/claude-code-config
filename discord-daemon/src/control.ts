@@ -126,7 +126,7 @@ function helpText(): string {
     '',
     'For interactive chat with a session, post in its thread (not here).',
     'In a thread, `!restart [--force]` relaunches that session, and any other `!command args` is typed into it as a slash command: `!wrap`, `!compact`, `!clear`, skills. `/` works too, but Discord\'s own command picker grabs some names. Busy sessions get it when the turn ends, and the pane\'s screen follows each one; `!usage` posts the session\'s statusline; `!exit` stays tmux-only.',
-    'Dialogs: `!screen` shows the pane, `!keys up down enter esc "text"` drives it, `!callback http://localhost:<port>/...` finishes an MCP sign-in from the failed redirect page.',
+    'Dialogs: `!screen` shows the pane; with a menu open, `!reconnect`, `!authenticate`, `!<server>` pick that row by name; `!down`, `!up 3`, `!enter`, `!esc`, or `!keys up down "text"` drive it; `!callback http://localhost:<port>/...` finishes an MCP sign-in from the failed redirect page.',
   ].join('\n')
 }
 

@@ -80,10 +80,12 @@ When the session asks a question (AskUserQuestion), the question and its numbere
 | Thread command | Effect |
 |---|---|
 | `!screen` | posts the pane's screen without sending anything |
-| `!keys <keys>` | sends keys to the pane whatever state the session is in, then posts the screen. Keys: `up`, `down`, `left`, `right`, `enter`, `esc`, `tab`, `space`, `bs`, `pgup`, `pgdn`, digits and single letters, and `"quoted text"` typed as is (a phone's curly quotes count). Unknown keys are refused with that list. `!mcp`, then `!keys down down enter` and `!keys esc` drive the menu |
+| `!<item>` with a menu open | picks that row by name: `!reconnect`, `!authenticate`, `!back`, or a server such as `!neon` or `!atlassian` for `plugin:kai:atlassian`. A shared start is enough (`!authorize` finds `Authenticate`), and a name that fits two rows asks which. It steps the pointer one row at a time and re-reads it, so headers that cannot be selected never throw it off, then presses enter and posts the screen. A command that names no row is refused rather than typed into the menu |
+| `!down`, `!up 3`, `!enter`, `!esc` | one key, or a key repeated, without `!keys` |
+| `!keys <keys>` | sends keys to the pane whatever state the session is in, then posts the screen. Keys: `up`, `down`, `left`, `right`, `enter`, `esc`, `tab`, `space`, `bs`, `pgup`, `pgdn`, digits and single letters, and `"quoted text"` typed as is (a phone's curly quotes count). Unknown keys are refused with that list. while a menu is open the screen echo shows only the dialog |
 | `!callback <url>` | GETs a `http://localhost:<port>/...` or `http://127.0.0.1:<port>/...` address from the daemon, which runs on the box next to the session, and replies with the status code and the screen; anything else is refused |
 
-MCP sign-in from the phone: `!mcp`, pick the server and its authenticate entry with `!keys`, and open the authorize link the screen echo posts. Claude Code waits for the sign-in on a callback listener on the box, so after you approve, the phone's browser lands on a failed `http://localhost:<port>/callback?code=...` page; copy that page's address into `!callback <url>` and the screen shows whether the server connected. When `/mcp` shows a box for the redirect address, `!keys "<url>" enter` pastes it there instead.
+MCP sign-in from the phone: `!mcp`, then `!<server>` and `!authenticate`, and open the authorize link the screen echo posts. Claude Code waits for the sign-in on a callback listener on the box, so after you approve, the phone's browser lands on a failed `http://localhost:<port>/callback?code=...` page; copy that page's address into `!callback <url>` and the screen shows whether the server connected. When `/mcp` shows a box for the redirect address, `!keys "<url>" enter` pastes it there instead.
 
 ## Moving a session between machines
 

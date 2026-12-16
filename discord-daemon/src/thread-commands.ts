@@ -288,10 +288,11 @@ export function pickFromMenu(pane: string, line: string, later: (msg: string) =>
   if (!open) return null
   const labels = open.menu.items.map(i => i.label)
   const r = pickItem(labels, line.slice(1))
-  if (typeof r === 'string') return `a menu is open, so \`${line}\` was not typed: ${r}. Items: ${labels.map(l => `\`${l}\``).join(', ')}. \`!esc\` closes it.`
+  const show = (l: string) => `\`${l.replace(/\s{2,}/g, ' · ')}\``
+  if (typeof r === 'string') return `a menu is open, so \`${line}\` was not typed: ${r}. Items: ${labels.map(show).join(', ')}. \`!esc\` closes it.`
   const target = open.menu.items[r]!
   void stepTo(pane, menuKey(target.label), target.line > open.menu.pointer)
-    .then(err => echoScreen(pane, later, err ? `\`${target.label}\`: ${err}` : `picked \`${target.label}\``))
+    .then(err => echoScreen(pane, later, err ? `${show(target.label)}: ${err}` : `picked ${show(target.label)}`))
   return ''
 }
 
