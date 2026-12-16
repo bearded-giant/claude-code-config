@@ -30,7 +30,6 @@ DEFAULTS = {
     "poll_seconds": 300,
     "min_gap_seconds": 120,
     "max_per_hour": 6,
-    "budget_usd": 3,
     "timeout_seconds": 900,
     "mcp": ["doit"],
 }
@@ -381,8 +380,6 @@ def run_tick(name, cfg, events, now):
             "--permission-mode",
             "bypassPermissions",
             "--no-session-persistence",
-            "--max-budget-usd",
-            str(cfg["budget_usd"]),
             "--settings",
             json.dumps({"disableAllHooks": True}),
             "--strict-mcp-config",

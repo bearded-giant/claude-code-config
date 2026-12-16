@@ -201,6 +201,7 @@ def test_run_tick_builds_a_headless_command():
     assert cmd[cmd.index("--permission-mode") + 1] == "bypassPermissions"
     assert json.loads(cmd[cmd.index("--settings") + 1]) == {"disableAllHooks": True}
     assert "--strict-mcp-config" in cmd and "--no-session-persistence" in cmd
+    assert "--max-budget-usd" not in cmd
     assert c["env"]["CLAUDE_SECURESTORAGE_CONFIG_DIR"].endswith(".claude-ent")
     assert "TMUX" not in c["env"]
     assert (
