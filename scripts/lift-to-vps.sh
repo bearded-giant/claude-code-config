@@ -137,6 +137,12 @@ EOF
   ssh "$REMOTE" "cd $(printf %q "$TOP") && bash -s -- apply $(printf %q "$BRANCH")" < "$HERE/wt-carry.sh" \
     || die "$REMOTE refused the code state (above); nothing was started"
   echo "  code:     $BRANCH @ ${HEAD_SHA:0:8}$([ "$SNAP" = "$HEAD_SHA" ] || echo ' + uncommitted work')"
+  rsh "$TOP" <<'EOF' 2>&1 | sed 's/^/  deps:     /' || true
+top=$1
+type wt_ensure_deps >/dev/null 2>&1 || { echo "wt_ensure_deps is not loaded on the box (giant-tooling behind?); skipped"; exit 0; }
+prefix=$(wt_projects 2>/dev/null | awk -v b="$(dirname "$top")" '$2 == b { print $1; exit }')
+wt_ensure_deps "$prefix" "$top" 2>&1 | tail -15
+EOF
   if [ -d "$TOP/.giantmem" ] && command -v mutagen >/dev/null; then
     if VPS_HOST="$REMOTE" "$HERE/mutagen-sync-giantmem.sh" "$TOP" >/dev/null 2>&1; then
       echo "  giantmem: synced with mutagen"

@@ -69,11 +69,17 @@ BUN_MIN=1.4.2
 [ "$(printf '%s\n' "$BUN_MIN" "$("$HOME/.bun/bin/bun" --version)" | sort -V | head -1)" = "$BUN_MIN" ] || "$HOME/.bun/bin/bun" upgrade >/dev/null
 green "  bun $("$HOME/.bun/bin/bun" --version)"
 
-# settings.json pins the laptop's nvm node for the doit MCP
-step "node shim for settings.json"
-mkdir -p "$HOME/.nvm/versions/node/v24.11.1/bin"
-ln -sfn "$(command -v node)" "$HOME/.nvm/versions/node/v24.11.1/bin/node"
-green "  ~/.nvm/versions/node/v24.11.1/bin/node -> $(command -v node)"
+# worktrees pin node in .nvmrc and pnpm in packageManager, and the laptop's MCP config names this nvm path
+NODE_PIN=24.11.1
+step "nvm + node $NODE_PIN, corepack pnpm/yarn"
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] || curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | PROFILE=/dev/null bash >/dev/null 2>&1
+# an older setup symlinked the apt node here, which nvm would take as an install
+[ -L "$NVM_DIR/versions/node/v$NODE_PIN/bin/node" ] && rm -rf "${NVM_DIR:?}/versions/node/v$NODE_PIN"
+. "$NVM_DIR/nvm.sh"
+nvm install "$NODE_PIN" >/dev/null 2>&1 && nvm alias default "$NODE_PIN" >/dev/null
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack enable --install-directory "$BIN" pnpm yarn
+green "  node $(node --version), pnpm $(COREPACK_ENABLE_DOWNLOAD_PROMPT=0 "$BIN/pnpm" --version 2>/dev/null || echo 'shim not working')"
 
 if [ "${SKIP_LSP:-0}" != "1" ]; then
   step "LSP runtimes (settings.json enables pyright, typescript, rust-analyzer, lua)"
@@ -253,6 +259,9 @@ DOTFILES="$BRIDGE/dotfiles"
 cat > "$HOME/.claude-devbox.sh" <<ENV
 # sourced from ~/.profile (login, non-interactive: tmux bash -lc) and ~/.bashrc
 export PATH="\$HOME/.local/bin:\$HOME/.bun/bin:\$HOME/.cargo/bin:\$PATH"
+export NVM_DIR="\$HOME/.nvm"
+[ -s "\$NVM_DIR/nvm.sh" ] && . "\$NVM_DIR/nvm.sh"
+export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 export GIANT_TOOLING_DIR="$TOOLING_DIR"
 [ -f "\$GIANT_TOOLING_DIR/workspace/workspace-lib.sh" ] && source "\$GIANT_TOOLING_DIR/workspace/workspace-lib.sh"
 export GIANTMEM_EMBED_PYTHON="$VENV/bin/python3"
