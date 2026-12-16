@@ -22,4 +22,14 @@ describe('pruneDormant', () => {
     expect(registry.get('cwd-aaaa0000-old11111')).toBeNull()
     expect(registry.get('cwd-aaaa0000-live2222')?.state).toBe('active')
   })
+
+  test('a zero max age drops every dormant entry at once', () => {
+    reg('cwd-bbbb0000-dorm1111')
+    reg('cwd-bbbb0000-dorm2222')
+    reg('cwd-bbbb0000-live3333')
+    registry.markDormant('cwd-bbbb0000-dorm1111')
+    registry.markDormant('cwd-bbbb0000-dorm2222')
+    expect(registry.pruneDormant(Date.now(), 0).map(s => s.sessionId).sort()).toEqual(['cwd-bbbb0000-dorm1111', 'cwd-bbbb0000-dorm2222'])
+    expect(registry.get('cwd-bbbb0000-live3333')?.state).toBe('active')
+  })
 })

@@ -39,6 +39,11 @@ export async function handleControlDM(input: string, userId: string, bot: Discor
       if (typeof s === 'string') return s
       return formatSession(s)
     }
+    case 'prune': {
+      const gone = registry.pruneDormant(Date.now(), 0)
+      if (!gone.length) return 'no dormant sessions'
+      return `removed ${gone.length} dormant: ${gone.map(s => `\`${s.label}\` ${s.sessionId.slice(-8)}`).join(', ')}`
+    }
     case 'kill': {
       const label = parts[1]
       if (!label) return 'usage: `kill <label|id>` — hard-removes session from registry (drops thread mapping; future register creates a new thread).'
@@ -119,6 +124,7 @@ function helpText(): string {
     '`send <label> <text>` — message a session; the text also shows in its thread',
     '`tail <label> [n]` — last N inbox events',
     '`kill <label|id>` — unregister + archive thread',
+    '`prune` — drop every dormant session (their threads are archived already)',
     `\`projects\` — repos and worktrees under \`${relFromRoot(PROJECTS_ROOT)}\``,
     `\`start [relpath] [--acct team|ent] [--effort ${START_FLAGS.effort!.join('|')}] [--model ${START_FLAGS.model!.join('|')}]\` — spawn a dclaude session in \`${HOME_ROOT}/<relpath>\` (mkdir -p if missing; no relpath: \`${relFromRoot(DEFAULT_SANDBOX)}\`)`,
     RESTART_USAGE,

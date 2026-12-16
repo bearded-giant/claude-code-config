@@ -202,9 +202,9 @@ class Registry {
   }
 
   // a dormant thread is archived already, so only the entry goes; a later resume gets a new thread
-  pruneDormant(now = Date.now()): Session[] {
-    const cutoff = now - DORMANT_PRUNE_MS
-    const old = [...this.bySession.values()].filter(e => e.state === 'dormant' && e.lastHeartbeat < cutoff)
+  pruneDormant(now = Date.now(), maxAge = DORMANT_PRUNE_MS): Session[] {
+    const cutoff = now - maxAge
+    const old = [...this.bySession.values()].filter(e => e.state === 'dormant' && e.lastHeartbeat <= cutoff)
     return old.map(e => this.delete(e.sessionId)).filter((s): s is Session => s !== null)
   }
 }
