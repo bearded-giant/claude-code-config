@@ -17,6 +17,7 @@ REPOS = [
     HOME / "dev/giant-tooling",
 ]
 CONFIG_REPO = HOME / "dev/claude-code-config"
+BOX = os.environ.get("VPS_HOST", "devbox")
 STATE = HOME / ".claude/state"
 STAMP = STATE / "repo_autopull.stamp"
 RESULTS = STATE / "repo_autopull.json"
@@ -232,8 +233,39 @@ def main():
         pass
 
 
+# the box's timer would take up to INTERVAL_S to see a push; this pulls it there now
+def box_pull(event):
+    if platform.system() != "Darwin":
+        return False
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from greptile_rereview import push_dir  # pylint: disable=import-outside-toplevel
+
+    command = (event.get("tool_input") or {}).get("command", "")
+    d = push_dir(command, event.get("cwd") or os.getcwd())
+    top = out(Path(d), "rev-parse", "--show-toplevel") if d else ""
+    if not top or Path(top).resolve() not in {r.resolve() for r in REPOS}:
+        return False
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(LOG, "a", encoding="utf-8") as log:
+        log.write(f"{time.strftime('%F %T')} {Path(top).name}: push, pulling on {BOX}\n")
+        log.flush()
+        subprocess.Popen(  # pylint: disable=consider-using-with
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", BOX, "python3 ~/.claude/hooks/repo_autopull.py --run"],
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+        )
+    return True
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--run"]:
         worker()
+    elif sys.argv[1:] == ["--push"]:
+        try:
+            box_pull(json.load(sys.stdin))
+        except Exception:  # pylint: disable=broad-exception-caught
+            pass
     else:
         main()

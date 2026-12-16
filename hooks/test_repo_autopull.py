@@ -219,6 +219,57 @@ def test_restow_reports_a_conflict():
         assert "restow failed" in m.restow(pkg)
 
 
+def box_sandbox(tmp, system="Darwin"):
+    m = fresh_module()
+    calls = []
+    vars(m).update(
+        STATE=Path(tmp) / "state",
+        LOG=Path(tmp) / "state/log",
+        platform=SimpleNamespace(system=lambda: system),
+        subprocess=SimpleNamespace(
+            run=subprocess.run, DEVNULL=subprocess.DEVNULL, Popen=lambda a, **k: calls.append(a)
+        ),
+    )
+    return m, calls
+
+
+def push_event(cwd, command="git push -q origin HEAD:main"):
+    return {"tool_input": {"command": command}, "cwd": str(cwd)}
+
+
+def test_push_in_an_autopull_repo_pulls_on_the_box():
+    with tempfile.TemporaryDirectory() as tmp:
+        m, calls = box_sandbox(tmp)
+        local = setup(tmp)
+        m.REPOS = [local]
+        assert m.box_pull(push_event(local))
+        assert calls and calls[0][0] == "ssh" and calls[0][-1].endswith("repo_autopull.py --run")
+        assert "push, pulling on" in m.LOG.read_text()
+
+
+def test_push_resolves_cd_and_dash_c():
+    with tempfile.TemporaryDirectory() as tmp:
+        m, calls = box_sandbox(tmp)
+        local = setup(tmp)
+        m.REPOS = [local]
+        assert m.box_pull(push_event(tmp, f"git -C {local} push"))
+        assert m.box_pull(push_event(tmp, "cd local && git push"))
+        assert len(calls) == 2
+
+
+def test_push_elsewhere_or_on_the_box_does_nothing():
+    with tempfile.TemporaryDirectory() as tmp:
+        m, calls = box_sandbox(tmp)
+        local = setup(tmp)
+        m.REPOS = [Path(tmp) / "not-this-one"]
+        assert not m.box_pull(push_event(local))
+        assert not m.box_pull(push_event(local, "git status"))
+        linux, linux_calls = box_sandbox(tmp, system="Linux")
+        linux.REPOS = [local]
+        assert not linux.box_pull(push_event(local))
+        assert not calls and not linux_calls
+
+
 def test_pull_of_the_config_repo_restows():
     with tempfile.TemporaryDirectory() as tmp:
         m = fresh_module()
