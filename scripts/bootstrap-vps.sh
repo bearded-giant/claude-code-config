@@ -55,6 +55,8 @@ else
 fi
 echo "==> rsync giant-tooling -> ${VPS_HOST}:~/dev/ (gui excluded)"
 "${RSYNC[@]}" --exclude='giantmem/gui' "$TOOLING_DIR/" "$VPS_HOST:dev/giant-tooling/"
+# without this git sees the excluded gui as deleted, and repo_autopull skips a dirty checkout forever
+ssh "$VPS_HOST" 'cd ~/dev/giant-tooling && git sparse-checkout set --no-cone "/*" "!/giantmem/gui/"'
 echo "==> rsync do-it.nvim -> ${VPS_HOST}:~/dev/lua/"
 rsync -az --delete --exclude=.giantmem --exclude=.DS_Store "$DOIT_DIR/" "$VPS_HOST:dev/lua/do-it.nvim/"
 DOTFILES="${DOTFILES:-$HOME/dotfiles}"

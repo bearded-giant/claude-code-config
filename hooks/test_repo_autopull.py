@@ -184,3 +184,47 @@ def test_launchd_plist_is_valid_and_written_once():
         assert plist["StartInterval"] == 600
         assert plist["ProgramArguments"][-1] == "--run"
         assert len(calls) == 1 and calls[0][:2] == ["launchctl", "bootstrap"]
+
+
+def stow_sandbox(tmp):
+    m = fresh_module()
+    root = Path(tmp)
+    pkg = root / "dev/claude-code-config"
+    (pkg / "skills").mkdir(parents=True)
+    (pkg / "new-top-level.md").write_text("x")
+    (root / ".claude").mkdir()
+    vars(m).update(HOME=root, CONFIG_REPO=pkg)
+    return m, root, pkg
+
+
+def test_restow_links_new_top_level_entries():
+    with tempfile.TemporaryDirectory() as tmp:
+        m, root, pkg = stow_sandbox(tmp)
+        assert m.restow(pkg) == ""
+        link = root / ".claude/new-top-level.md"
+        assert link.is_symlink() and link.resolve() == (pkg / "new-top-level.md").resolve()
+
+
+def test_restow_only_touches_the_config_repo():
+    with tempfile.TemporaryDirectory() as tmp:
+        m, root, _ = stow_sandbox(tmp)
+        assert m.restow(root / "dev/other") == ""
+        assert not any((root / ".claude").iterdir())
+
+
+def test_restow_reports_a_conflict():
+    with tempfile.TemporaryDirectory() as tmp:
+        m, root, pkg = stow_sandbox(tmp)
+        (root / ".claude/new-top-level.md").write_text("real file in the way")
+        assert "restow failed" in m.restow(pkg)
+
+
+def test_pull_of_the_config_repo_restows():
+    with tempfile.TemporaryDirectory() as tmp:
+        m = fresh_module()
+        local = setup(tmp)
+        (Path(tmp) / ".claude").mkdir()
+        vars(m).update(HOME=Path(tmp), CONFIG_REPO=local)
+        r = m.pull(local)
+        assert r["action"] == "pulled" and "restow failed" not in r["detail"], r
+        assert (Path(tmp) / ".claude/b").is_symlink()

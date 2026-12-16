@@ -16,6 +16,7 @@ REPOS = [
     HOME / "dev/lua/do-it.nvim",
     HOME / "dev/giant-tooling",
 ]
+CONFIG_REPO = HOME / "dev/claude-code-config"
 STATE = HOME / ".claude/state"
 STAMP = STATE / "repo_autopull.stamp"
 RESULTS = STATE / "repo_autopull.json"
@@ -86,7 +87,22 @@ def pull(repo):
     if merged.returncode != 0:
         return {"repo": name, "action": "fail", "detail": merged.stderr.strip()[:200]}
     after = out(repo, "rev-parse", "--short", "HEAD")
-    return {"repo": name, "action": "pulled", "detail": f"{before}..{after} ({behind} commits)"}
+    detail = f"{before}..{after} ({behind} commits){restow(repo)}"
+    return {"repo": name, "action": "pulled", "detail": detail}
+
+
+# a pull can add top-level entries that ~/.claude only gets once stow links them
+def restow(repo):
+    if repo != CONFIG_REPO or not shutil.which("stow"):
+        return ""
+    r = subprocess.run(
+        ["stow", "--restow", "-d", str(repo.parent), "-t", str(HOME / ".claude"), repo.name],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    return "" if r.returncode == 0 else f", restow failed: {r.stderr.strip()[:200]}"
 
 
 def unreported():
