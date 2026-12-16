@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { extractUrls, formatScreen, formatUsage, menuKey, parseMenu, parseThreadCommand, pickItem, runThreadCommand } from './thread-commands.ts'
+import { extractUrls, formatScreen, formatUsage, menuKey, menuRefusal, parseMenu, parseThreadCommand, pickItem, runThreadCommand } from './thread-commands.ts'
 
 describe('parseThreadCommand', () => {
   test('slash command with args becomes one line', () => {
@@ -218,6 +218,10 @@ const MCP_DETAIL = `▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
   ↑/↓ to navigate · enter to select · esc to go back`
 
 describe('menus', () => {
+  test('!key is an alias for !keys', () => {
+    expect(parseThreadCommand('!key down')).toEqual({ kind: 'keys', keys: [['Down']] })
+  })
+
   test('bare key names send that key, with an optional count', () => {
     expect(parseThreadCommand('!down')).toEqual({ kind: 'keys', keys: [['Down']] })
     expect(parseThreadCommand('!up 3')).toEqual({ kind: 'keys', keys: [['Up'], ['Up'], ['Up']] })
@@ -256,6 +260,14 @@ describe('menus', () => {
   test('pickItem refuses unknown and ambiguous names', () => {
     expect(pickItem(['Reconnect', 'Re-authenticate'], 're')).toContain('matches')
     expect(pickItem(['View tools', 'Reconnect'], 'compact')).toContain('no item like')
+  })
+
+  test('a refusal shows which menu is open', () => {
+    const out = menuRefusal(MCP_DETAIL.split('\n'), '/mcp', 'no item like `mcp`')
+    expect(out.startsWith('a menu is open, so `/mcp` was not typed: no item like `mcp`.')).toBe(true)
+    expect(out).toContain('  neon\n  MCP server')
+    expect(out).toContain('❯ Authenticate')
+    expect(out.length).toBeLessThanOrEqual(2000)
   })
 
   test('the screen echo shows only the dialog while a menu is open', () => {

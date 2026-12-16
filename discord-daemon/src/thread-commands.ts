@@ -68,7 +68,7 @@ export function parseThreadCommand(text: string): ThreadCommand | null {
   if (name === 'screen') return { kind: 'screen' }
   const bare = KEYS[name]
   if (bare && /^\d*$/.test(args)) return { kind: 'keys', keys: Array.from({ length: Math.min(Number(args) || 1, 20) }, () => [bare]) }
-  if (name === 'keys') {
+  if (name === 'keys' || name === 'key') {
     const keys = parseKeys(args)
     return typeof keys === 'string' ? { kind: 'invalid', reason: keys } : { kind: 'keys', keys }
   }
@@ -282,6 +282,11 @@ async function stepTo(pane: string, target: string, down: boolean): Promise<stri
   return `not reached in ${MAX_STEPS} steps`
 }
 
+// the dialog itself says which server or picker is open; the rows alone do not
+export function menuRefusal(lines: string[], line: string, reason: string): string {
+  return formatScreen(lines.join('\n'), `a menu is open, so \`${line}\` was not typed: ${reason}. Pick a row by name (\`!reconnect\`), \`!back\`, or \`!esc\`.`)
+}
+
 // a slash line typed into an open menu would be eaten by it, and enter would pick whatever is highlighted
 export function pickFromMenu(pane: string, line: string, later: (msg: string) => void): string | null {
   const open = readMenu(pane)
@@ -289,7 +294,7 @@ export function pickFromMenu(pane: string, line: string, later: (msg: string) =>
   const labels = open.menu.items.map(i => i.label)
   const r = pickItem(labels, line.slice(1))
   const show = (l: string) => `\`${l.replace(/\s{2,}/g, ' · ')}\``
-  if (typeof r === 'string') return `a menu is open, so \`${line}\` was not typed: ${r}. Items: ${labels.map(show).join(', ')}. \`!esc\` closes it.`
+  if (typeof r === 'string') return menuRefusal(open.lines, line, r)
   const target = open.menu.items[r]!
   void stepTo(pane, menuKey(target.label), target.line > open.menu.pointer)
     .then(err => echoScreen(pane, later, err ? `${show(target.label)}: ${err}` : `picked ${show(target.label)}`))
