@@ -1,7 +1,5 @@
 {
-  "tmux_sessions": [
-    "slayer"
-  ],
+  "tmux_sessions": [],
   "below": 20,
   "idle_seconds": 60,
   "team_label": "rc-team",
