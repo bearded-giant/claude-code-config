@@ -1,6 +1,6 @@
 ---
 name: feature-management
-description: Feature folder lifecycle, scoping, and feature-scoped output routing for .giantmem/features/. Auto-fires when user says "create a plan", "draft a plan", "plan this out", "new feature", or invokes /new-feature, /plan-feature, /start-feature, /pause-feature, /complete-feature, /abandon-feature, /reopen-feature, /list-features, /feature-facts, /feature-report. Also fires before writing to .giantmem/features/** or when checking which feature is active, when user says "feature todos" / "add to the feature todo list" / "sync feature todos", or when multi-step work hits code that must wait on the user (operator detail or a dangerous change) and needs a doit item.
+description: Feature folder lifecycle, scoping, and feature-scoped output routing for .giantmem/features/. Auto-fires when user says "create a plan", "draft a plan", "plan this out", "new feature", or invokes /new-feature, /plan-feature, /start-feature, /pause-feature, /complete-feature, /abandon-feature, /reopen-feature, /list-features, /feature-facts, /feature-report. Also fires before writing to .giantmem/features/** or when checking which feature is active, when user says "feature todos" / "add to the feature todo list" / "sync feature todos", or when multi-step work hits code that must wait on the user (operator detail or a dangerous change) and needs a task line.
 ---
 
 Feature system for `.giantmem/features/`. Persistent capabilities that span sessions.
@@ -73,8 +73,8 @@ When adding beta flags or key config, add to Quick Reference section.
 | `/feature-facts <name>` | quick lookup |
 | `/feature-report [feature]` | validation report (parses delta-spec Requirements) |
 | `/feature-validate <name> [--fix]` | lint structure; `--fix` auto-repairs |
-| `/feature-next [name]` | informational status: DAG next artifact + doit list + open MRs, next split user vs claude |
-| `/wrap [--feature]` | pre-exit gate (session end or feature close): git/MR, doit, docs, processes, handoff; runs before complete/abandon |
+| `/feature-next [name]` | informational status: DAG next artifact + tasks file + open MRs, next split user vs claude |
+| `/wrap [--feature]` | pre-exit gate (session end or feature close): git/MR, tasks, docs, processes, handoff; runs before complete/abandon |
 | `/start-feature <name>` | promote pending → in_progress |
 | `/pause-feature` | mark current paused |
 | `/complete-feature` | mark complete, merge delta-specs to source-of-truth |
@@ -201,43 +201,58 @@ Skip notes capture entirely. Do NOT buffer to a scratch file, do NOT prompt user
 - `why` cites evidence (`file:line`, review thread, MR) when the call rests on it. Append-only; a reversed call is a new row naming the row it revises.
 - Paused, complete, or no active feature: no `Claude` rows, except an `/auto` run with no feature (`.giantmem/context/decisions.md`).
 
-## Feature todos → doit sync
+## Tasks contract (`tasks.md` is the work list)
 
-Hard link between multi-step feature work and the doit MCP. Code work blocked on the user (operator detail, or approval of a dangerous change), and decisions the user deferred (`Decide later`), get parked on the repo's doit list with `feature=<name>`. Everything else found during the work gets done this session (CLAUDE.md `### Proactive execution`). Docs and MRs are the source of truth; the doit item is the reminder. Once code is pushed in an MR, the MR tracks it and the item is landed. doit data lives at `~/.local/share/nvim/doit/lists/` and is written only by doitd (the MCP forwards its tools to it); only ever touch it via the doit MCP tools, never by reading/writing JSON.
+One markdown file holds a session's work list. No doit repo list, no doit MCP. doit is the user's `daily` list only, written through `scripts/owe.py`.
 
-### Trigger — when a code item is written
+### File
 
-Default is proactive (CLAUDE.md `### Proactive execution`). Code follow-ups found during the work, feature OR bare repo (bug found in passing, parity gap, stale doc or comment, test gap, split-out fix), get done this session. They never become doit items and never get an ask.
+- Feature `in_progress` on this branch (else the only `in_progress` one) with a `tasks.md` → `.giantmem/features/{name}/tasks.md`.
+- Otherwise → `<worktree>/.giantmem/tasks.md`, the worktree tasks file. Missing → `python3 ~/.claude/hooks/tasks_prime.py --init --cwd "$(pwd)"` writes the scaffold; never hand-write its frontmatter.
+- `hooks/tasks_prime.py` owns the resolution. The SessionStart `tasks` block prints `file:`, the open count, and the open lines; use that path verbatim. Re-derive only when cwd, branch, or feature changed: `python3 ~/.claude/hooks/tasks_prime.py --meta --cwd "$(pwd)"`.
+- Work for another feature (a `pending` one just made by `/new-feature`, a sibling) goes in that feature's `tasks.md`.
+- Work unrelated to the resolved feature (common in a plain clone, where the feature sits on the default branch) goes in the worktree file; the Stop gate accepts a touch of either file.
 
-A code item is written only when the work waits on the user, or on explicit request:
-- needs detail only the user has: product or design choice → AskUserQuestion this turn (CLAUDE.md `### Strategy visibility`, ask never park); answered → do the work, no item; `Decide later` → doc Open Question + decision mirror, and the code item deps on it. Credentials or access → owed item, and the code item deps on it.
-- dangerous (one-way door, data corruption or loss, security, outward-facing): ask for the go-ahead via AskUserQuestion; an action only the user can run → owed item; `Decide later` → decision mirror. The code item deps on the owed or decision item.
+### Line
 
-Owed items need no ask; the owed item is the gate. Decisions always get asked first. Name each owed or deferred item in the open edges.
-- Three item kinds only:
-  - code work: a repo, a file or symbol, a change. Text names the change (`### Title`); repo and file/symbol go in the description. `claude:` when the model can do it; no prefix when the user keeps it.
-  - `decision`: mirror of one doc Open Question, per `### Decision mirror`. Never a free-standing decision item.
-  - owed: an action only the user can do, per `### Owed items → daily twin`.
-- Mixed item → only the code half becomes the code item. A decision half gets asked; deferred, it goes into the doc's Open Questions and mirrors from there; a user-action half becomes an owed item when it passes the bar in `### Owed items → daily twin`.
-- Model-only next-steps (things the model does this turn) are NOT todos — skip them.
-- No active feature → same `{repo}` list, `feature` omitted. User works outside features often — do NOT skip. `daily` is written only through `owe=true` twins or on explicit user request.
-- Also fires on explicit phrasing: "feature todos", "add to the feature list", "sync feature todos".
+`- [ ] N.M verb + object (tag) (tag)`
 
-### Decision mirror — doc Open Questions ↔ doit, 1:1
+- `N.M` is a fixed handle: section number, then the next free number in it. Never renumber, never reuse.
+- Text is a label, 60 chars or fewer. Paths, commands, sub-steps, options, and rationale go in sub-bullets indented under the line. Commands and paths exact; secrets redacted (`<REDACTED:token>`).
+- Tags sit at the end of the line, each in its own parentheses:
 
-The doc is the source of truth; the item is the reminder. Every `## Open Questions for User` entry in a `.giantmem/` doc has exactly one `decision` item, and every `decision` item points at exactly one entry.
+| Tag | Means |
+|---|---|
+| `(dep 2.1)` | waits until that handle is closed; several: `(dep 2.1, 2.2)` |
+| `(mr <repo>#N)` / `(mr <repo>!N)` | the PR or MR that carries the line |
+| `(sha abc1234)` | the commit that landed it, when no MR |
+| `(me: daily <id>)` | waits on an action only the user can do; `<id>` is what `owe.py add` printed |
+| `(decide: <doc path>)` | waits on a decision the user deferred; that doc's `## Open Questions for User` holds it |
 
-- Entries come from deferral only. A question gets asked first (AskUserQuestion, recommended option first, `Decide later` last). Answered → the answer goes in the doc body (the hook logs the ask to `decisions.md`), no entry, no item. `Decide later`, or nobody to ask (`/auto` run, subagent, workflow, babysit loop) → entry + item.
-- Write the item in the same turn the doc gains or rewords an entry. Say `deferred N decisions to <list>` in chat.
-- List: the repo list (`### List resolution` below). Doc in a feature dir → `feature=<that feature>`, primed or not; repo-level doc → no `feature`. `worktree` as usual.
-- Item: `add_todo type=decision` on that list, no `owe`. A design decision is feature work, not an inbox action, so it never twins into `daily`. Text = its topic as a short question (≤ 40 chars, `### Title`); description opens `ref: <doc abs path>`, then `question:` (the entry verbatim), `why` (what it blocks), and `links`. `[BLOCKING]` → priority `urgent`, `[non-blocking]` → none. No `claude:`.
-- Resolve doc first: the answer lands in the doc and the entry leaves Open Questions, then `complete_todo` + `add_note` append `DONE {ts} resolved in <doc path>: <one-line answer>`. Same order when the user answers in chat or in the doit note.
-- Match items to entries on the description's `question:` line, else the text; entry numbers shift as others resolve.
-- Drift either way (orphan item, unmirrored entry, a decision carrying a `daily` twin) → `/doit-prune` repairs it.
+- Order is file order: the first open line is next. The tmux chip shows it and `/burn` takes it. To change priority, move the line; its handle stays.
 
-### Owed items → daily twin
+### When a line is written
 
-`daily` is the user's one dashboard across 4-6 parallel projects: core, actionable signal, not a log of every user-shaped step. The project list keeps the work record; `daily` holds only the owed twins that pass the bar.
+- Before starting any piece that will not land in the same turn.
+- For every SEQUENCE verdict and every piece left open at report time (CLAUDE.md `### Proactive execution`).
+- For each piece of a plan or scope a session takes on (`/auto`, a handoff's `Start here`).
+- Code follow-ups the session can do now get done, not listed. Model-only next steps inside one turn are not lines.
+- Also on explicit phrasing: "feature todos", "add to the task list", "add a task".
+
+### Closing a line
+
+- Landed: close it in the turn its commit lands and add `(sha …)` or `(mr …)`. Never leave a landed line open.
+- Dropped (won't-fix, MR closed unmerged, superseded, target gone): close it, strike the text, append the reason: `- [x] 2.4 ~~wire retries~~ WONTFIX superseded by 2.6`.
+- Never delete a line: the archived file is the record giantmem searches.
+- `hooks/tasks_md_gate.py` (Stop) blocks once when a turn commits and this file was not touched.
+
+### Deferred decisions
+
+A question gets asked first (AskUserQuestion, recommended option first, `Decide later` last). Answered → the answer goes in the doc body, no line. `Decide later`, or nobody to ask (`/auto` run, subagent, workflow, babysit loop) → the doc gains a `## Open Questions for User` entry and the tasks file gains one line: `- [ ] N.M decide: <short question> (decide: <doc path>)`. Work that waits on it carries `(dep N.M)`. Resolve the doc first, then close the line. One line per entry; `/tasks-prune` repairs drift either way.
+
+### Owed actions → `daily`
+
+`daily` is the user's one dashboard across 4-6 parallel projects: core, actionable signal, not a log of every user-shaped step. The tasks file keeps the work record; `daily` holds only owed actions that pass the bar.
 
 - Bar: owe only when all four hold.
   1. Only the user can do it: credentials or access, a console (vault, DNS, cert, IdP, GCP, beta admin), or outward comms (ping, share, file a ticket). A decision or question is never owed: ask it (CLAUDE.md `### Strategy visibility`).
@@ -247,19 +262,19 @@ The doc is the source of truth; the item is the reminder. Every `## Open Questio
 - Never owe (routine flow, or it has a better home):
   - resuming a session or paused work: the handoff's `Start here` carries it, and SessionStart lists every `status: ready` handoff in the repo.
   - review / approve / merge an MR, tag or deploy after a merge: glmon, `giantmem mr list`, and `/feature-next` show MR state.
-  - watch or verify on a future event (next release, first merchant, after cutover): the handoff's `Open edges`, or a project-list item with `deps`.
-  - stage or prod verification (post-merge or post-deploy smoke, check on stage/prod, watch a deploy): no item anywhere, owed or `claude:`, and no tracking in report or handoff. One exception: a stage check that gates later work (prod promotion, a merge, another item) gets one `gate` item the gated work deps on.
+  - watch or verify on a future event (next release, first merchant, after cutover): the handoff's `Open edges`, or a task line with `(dep …)`.
+  - stage or prod verification (post-merge or post-deploy smoke, check on stage/prod, watch a deploy): no line and no owed item, and no tracking in report or handoff. One exception: a stage check that gates later work (prod promotion, a merge, another item) gets one line the gated work deps on.
   - "say ship it", or approving a diff proposed in chat: ask in chat at the time.
-  - anything the model can run itself (installs, scripts, doc triage): do it now, or a `claude:` code item.
-  - model next-steps, design decisions (`decision` mirrors, per `### Decision mirror`), FYIs, suggestions that block nothing.
-- Conditional asks (fail only bar 2): a project-list item with `deps`, no `owe`. Owe it (delete + re-add with `owe=true`) once the dep clears; `/doit-prune` does this.
+  - anything the model can run itself (installs, scripts, doc triage): do it now, or a task line.
+  - model next-steps, design decisions (`decide:` lines, per `### Deferred decisions`), FYIs, suggestions that block nothing.
+- Conditional asks (fail only bar 2): a task line with `(dep …)`, no owed item. Owe it once the dep clears.
 - One console session = one owed item with a checklist in `do:`, never one item per setting.
-- How: `add_todo owe=true list=<project list>`, one call. The MCP writes `[type] N. owed in daily #M: <action>` in the project list and `[type] M. <project list>: <action>` in `daily`. Each carries a `twin` field and a first description line naming the other; the `daily` twin copies the item's `worktree` and `feature`. Never write the twin by hand, never `claude:`.
-- Gate: no ask once the bar passes. Write when the need appears, then name it in the chat report's open edges as `daily #M`. Dedupe first: `search_todos` on the action's key noun; an open twin for the same action → update it instead.
+- How: write the description to a scratchpad file, then `python3 ~/.claude/scripts/owe.py add --text "<action>" --type <type> [--priority urgent] --task N.M --desc-file <file>`. It prints `daily <id> (<label>)`. Tag the waiting line `(me: daily <id>)`, or add a line for the action and tag it. Never call doit any other way.
+- Gate: no ask once the bar passes. Write when the need appears, then name it in the report's open edges as `daily (<label>)`. `owe.py` refuses a duplicate of an open item and prints the existing id.
 - Type: `gate` (run / confirm / verify that blocks a rollout), `sec`, `setup`, `setting`, `ping`, `unblock`.
 - Priority: blocks the critical path → `urgent`; else none. `due` only for a real date.
-- Text: the action as an imperative the user can do cold, ≤ 40 chars (`### Title`). Name the thing (`rotate shppa_ token for store 109866`), not the activity (`check token`).
-- Description, for the user reading it days later. Labeled sections, blank line between, empty rows omitted:
+- Text: the action as an imperative the user can do cold, ≤ 40 chars. Name the thing (`rotate shppa_ token for store 109866`), not the activity (`check token`).
+- Description, for the user reading it days later. `owe.py` writes its first line (`ref: <tasks path> N.M`); the template below follows it. Labeled sections, blank line between, empty rows omitted:
 
   ```
   why:
@@ -283,88 +298,9 @@ The doc is the source of truth; the item is the reminder. Every `## Open Questio
   giantmem://session/<session id>
   ```
 
-  The SessionStart `doit session list` block prints the session id, the tmux `session:window`, and the ready-made resume line. Link every vault note, artifact, and `.giantmem` doc this session wrote that the action touches.
-- Close: action done (user says so, MR merged, doc resolved) → `complete_todo` on either twin; both close. Dropped (won't-fix, MR closed unmerged, superseded, target gone) → `complete_todo` on either twin plus a `WONTFIX {ts} <reason>` note; both close. `delete_todo` only for noise, duplicates, or a delete-and-re-add. `update_todo` done / priority / due also follow.
-- Drift: a twin checked off or deleted in the tmux or nvim UI does not sync. SessionStart prints `DRIFT` lines for the session list; fix those first. `/doit-prune` repairs the rest.
-
-### List resolution: one list per repo
-
-One list per repo, shared by every worktree and feature. Each item's `worktree` and `feature` fields carry the context the old per-feature list names did.
-
-`hooks/tasks_prime.py` owns this derivation. The SessionStart `doit session list` block prints `list:`, `worktree:`, `feature:`, and the exact `add_todo` params to pass on every new item; use them verbatim. Re-derive only if cwd / worktree / feature changed mid-session:
-
-```bash
-python3 ~/.claude/hooks/tasks_prime.py --meta --cwd "$(pwd)"
-```
-
-Prints three lines: `list: <name>`, `worktree: <name or ->`, `feature: <name or ->`. `--name-only` prints just the list name. `--feature <name>` only changes `--handoff-path`, never the list name.
-
-| cwd | list | worktree |
-|---|---|---|
-| `~/dev/claude-code-config` | `claude-code-config` | omitted |
-| `~/dev/lua/do-it.nvim` | `do-it.nvim` | omitted |
-| `~/dev/python/cc-wt/local-dev-runner` | `cc` | `local-dev-runner` |
-| `~/dev/python/cc-wt/main` | `cc` | `main` |
-| `~/dev/ai/investigator-v2-wt/golden-runs-tooling` | `investigator-v2` | `golden-runs-tooling` |
-
-`feature` = the `in_progress` feature in any row (omitted when none); it never changes the list.
-
-- Repo = the git common dir's parent: the worktree container minus `-wt`, else the plain clone dir; `recharge-` dropped; capped at 24 chars (the MCP rejects longer) by shedding trailing words, never cut mid-word.
-- `worktree` = the linked worktree's leaf dir (`main` included, inside a `-wt` container); omitted in a plain clone's own checkout. Several features `in_progress` → the hook picks the one whose `branch` matches HEAD, else the first.
-- Every item Claude creates passes `worktree` and `feature` as `add_todo` params, never in the text. `update_todo` takes the same params; an empty string clears one.
-- Todos belong to the feature the work is for, not the one SessionStart primed. Work for another feature (a `pending` one just made by `/new-feature`, a sibling) → same list, `feature=<that name>`.
-- Items get written in OR out of a feature: same `{repo}` list, `feature` set or omitted. Don't gate on a feature.
-- `list_todos` takes `worktree` and `feature` filters (exact match) to narrow to one context. MCP output lines show `[wt:<worktree>] [feat:<feature>]` before `[id:...]`.
-- The repo list persists: no command deletes it. Missing → `create_list` (hyphens, no spaces). Leftover per-feature or per-worktree lists from the old `{repo}-{feature}` naming → `/doit-prune` folds each in with `merge_list`.
-- Session start: the `tasks_prime` hook prints the list, worktree, feature, and `add_todo` params, then this worktree's (and this feature's) pending items first, unassigned items next, and a per-worktree count of the rest (priority bucket → do-order, first description line, `in_progress: active` marker, truncated past 15). It also links the session's tmux window to the list when the window has no link or links to `daily`; a window linked to another project list keeps it. Items already in context: `list_todos` only to refresh after a write, see past truncation, or read another worktree's items. Re-derive on cwd / worktree / feature change. ALWAYS pass `list=` explicitly on every doit call; the MCP's active-list default is `daily` (or a `DOIT_ACTIVE_LIST` export), not this derivation; tmux window links steer only the user's views.
-- One item per worktree is always `in_progress`, since the user's tmux chip shows it: `start_todo` an item before working it (own call, first, landing it or not), `complete_todo` + DONE record when it lands. `start_todo` stops only the active item in the same worktree, so parallel sessions in other worktrees keep theirs. Never leave a landed item open. Ending a turn → this worktree's next item stays `in_progress` (the one being worked, else the one waiting on the user, else the top pending one); obvious follow-through no item covers (review, merge, tag or deploy after a merge) gets no item: the report and handoff carry it, never a new `gate` item. A non-obvious step the user could miss goes through `### Owed items → daily twin`.
-- `daily` is the user's cross-repo inbox. Qualified lists reach it only through `owe=true` twins, never by copying items.
-
-### Bucket → doit priority
-
-| Bucket | doit `priority` | Means |
-|---|---|---|
-| critical | `critical` | blocks ship / on critical path / breaks if skipped |
-| urgent | `urgent` | time-sensitive, do soon |
-| important | `important` | matters, not time-boxed |
-| default | omit (none) | nice-to-have / someday |
-
-Code and `claude:` items live only in the repo list. Only owed items twin into `daily`.
-
-### Title — a label, not a spec
-
-The text is what the user's tmux chip and board sidebar show. Keep it a label; the description carries the spec.
-
-- Text ≤ 40 chars: verb + object (`wire token refresh`), a `decision`'s topic as a short question (`hide skipped checks?`). The MCP adds `claude: [type] N.` and `(dep on #M)` around it.
-- Never in the text: paths, commands, file:line, branch or MR refs, lists of sub-parts, options, rationale, status. They go in the description under `ref:` / `do:` / `files:` / `test:` / `why:`.
-- Bad: `investigator: build_activity + part.activity (no steps), status activity, DISPLAY_ROWS 5, pack audience flags, Merchant view tab, tests`. Good: `investigator activity part`, the six parts listed under `do:`.
-- `N.` is the MCP's fixed rank handle, assigned on `add_todo`; never write it into the text. It is not work order: order goes in `sequence` (`sequence_todos`).
-
-### Description — more than a post-it
-
-Every item gets a `description`: the `ref:` line below, then whatever it carries of:
-- doc link — repo path or URL
-- script / command to run — exact, fenced or backticked
-- identifier — MR URL, Jira ticket, `shop_id`, `job_id`, dashboard link
-
-Preserve commands / paths / URLs EXACTLY (no caveman inside them). Redact secrets per the notes rules above (`<REDACTED:token>` etc.).
-
-First description line is always `ref: <repo abs path> [branch <name>] [mr <url>]` (`decision` items: `ref: <doc abs path>`). `/doit-prune` and `/babysit` match staleness on it, and the session-prime hook prints it.
-
-Notes are not a status log. When scope shrinks or names change, rewrite the text with `update_todo`; don't append dated status paragraphs.
-
-### Create vs update (idempotent)
-
-1. `list_todos list={repo}` first (`feature=<name>` narrows to one feature).
-2. Dedupe — skip items whose text fuzzy-matches an existing todo.
-3. Append new items; the MCP assigns the next rank `N`.
-4. Re-bucket / add notes on existing items via `update_todo` / `add_note` only when their priority or context changed.
-
-Never silently renumber the whole list — append-extend. Reorder only on explicit user request.
-
-### Model-assignable items (`claude:` prefix)
-
-Code items the model can execute carry `claude:` so a later `/burn` picks them up. Code items the user keeps and `decision` mirrors carry no prefix; `/burn` skips them. Full burn-down loop → `burn` skill. Cleanup of stale or non-code items → `doit-prune` skill.
+  The SessionStart tasks block prints the session id, the tmux `session:window`, and the ready-made resume line. Link every vault note, artifact, and `.giantmem` doc this session wrote that the action touches.
+- Close: action done (user says so, MR merged, doc resolved) → close the line and `python3 ~/.claude/scripts/owe.py done <id> --note "<evidence>"`. Dropped → close the line WONTFIX and `owe.py done <id> --wontfix "<reason>"`.
+- Drift: the SessionStart tasks block lists `me:` lines whose `daily` item is done or gone; close those first.
 
 ## Always global — NEVER feature-scoped
 
@@ -379,20 +315,10 @@ When no feature is `in_progress`, use top-level `.giantmem/` subdirectories.
 
 ## Session start check
 
-SessionStart hooks already inject WORKSPACE.md, top-level `plans/current.md`, and the active feature name; do not re-read them unless the injected block is truncated. When resuming active-feature work, read only:
+SessionStart hooks already inject WORKSPACE.md, top-level `plans/current.md`, the active feature name, and the tasks block (file path and open lines); do not re-read them unless the injected block is truncated. When resuming active-feature work, read only:
 1. Active feature's `plans/current.md`
 2. Active feature's `{name}-notes.md` if non-empty — living cheat sheet, surface relevant commands when resuming related work
-
-## Todos → doit (repo list)
-
-Code follow-ups found during multi-step work get done this session (CLAUDE.md `### Proactive execution`); no ask, no item. Code items exist only for work blocked on the user (operator detail or a dangerous change) or on explicit request, written without an ask next to the owed or decision item they dep on. Doc-mirrored `decision`s go on the repo list without an ask (no `owe`, no `daily` twin); owed user actions (run / confirm, review / merge, comms, settings, resume) are written without an ask as `owe=true` twins; full rule → `### Trigger — when a code item is written`, `### Decision mirror`, `### Owed items → daily twin` above. Fires in OR out of a feature — bare-repo work counts (you work outside features often).
-
-- List = `{repo}` capped at 24 chars (e.g. `claude-code-config`, `cc`, `investigator-v2`), one per repo, shared by every worktree and feature. Every new item passes the `worktree` / `feature` params from the SessionStart block. `daily` only via `owe=true` twins or explicit request. Derivation → `### List resolution` above.
-- Bucket → doit `priority`: critical→`critical`, urgent→`urgent`, important→`important`, default→omit. Classify by urgency + critical-path.
-- The MCP assigns each item's `N.` handle; work order goes in `sequence` (`sequence_todos`), never in the text (`### Title`).
-- Item `description` opens with `ref: <repo abs path> [branch <name>] [mr <url>]`, then any doc link, exact script/command, or identifier (MR URL, ticket, shop_id) — preserve those EXACTLY, redact secrets.
-- Update existing list: `list_todos` first, dedupe vs current items, append new (the MCP assigns the next rank). Only owed items twin into `daily`.
-- Session start: `tasks_prime` hook injects the list, worktree, feature, `add_todo` params, and pending items (this worktree's and feature's first, unassigned next, a per-worktree count of the rest; priority bucket → do-order, first description line, `in_progress: active` marker, truncated past 15 with a count). Items are already in context, so no `list_todos` needed to see them; call it only to refresh after a write, to see past the truncation, or when cwd / worktree / feature changed mid-session (re-derive with `--meta` then). ALWAYS pass `list=` explicitly on every doit call — the MCP's active-list default is `daily` (or a `DOIT_ACTIVE_LIST` export), not this name.
+3. The tasks file itself, only when the block ends `… more in the file`
 
 ## Three-Spec Model (per-feature → repo-truth)
 
