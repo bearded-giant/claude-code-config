@@ -12,6 +12,7 @@
 #   BACKUP_FILE/AGE_KEY  restore an age-encrypted daemon state tarball
 #   SKIP_EMBED=1         skip the sentence-transformers venv (torch CPU, ~2 GB)
 #   SKIP_LSP=1           skip pyright/tsserver/rust-analyzer/lua-language-server
+#   TWINGATE_NETWORK     Twingate network name (default recharge)
 #
 # Usage:
 #   ssh devbox 'SESSIONS_CHANNEL_ID=... bash -s' < scripts/setup-vps.sh
@@ -30,6 +31,7 @@ BIN="$HOME/.local/bin"
 SESSIONS_CHANNEL_ID="${SESSIONS_CHANNEL_ID:-1507722242551971870}"
 BACKUP_FILE="${BACKUP_FILE:-}"
 AGE_KEY="${AGE_KEY:-$HOME/.config/age/discord-daemon.key}"
+TWINGATE_NETWORK="${TWINGATE_NETWORK:-recharge}"
 
 red()   { printf '\033[0;31m%s\033[0m\n' "$*"; }
 green() { printf '\033[0;32m%s\033[0m\n' "$*"; }
@@ -61,6 +63,18 @@ step "systemd user services survive logout, journal readable"
 sudo loginctl enable-linger "$USER"
 id -nG | tr " " "\n" | grep -qx systemd-journal || sudo usermod -aG systemd-journal "$USER"
 green "  linger on for $USER; journalctl --user works from the next login"
+
+step "Twingate client (prod-only hosts such as recharge-auth)"
+command -v twingate >/dev/null || curl -fsSL https://binaries.twingate.com/client/linux/install.sh | sudo bash >/dev/null
+[ "$(sudo cat /etc/twingate/network.conf 2>/dev/null)" = "$TWINGATE_NETWORK" ] || sudo twingate config network "$TWINGATE_NETWORK" >/dev/null
+# bypass before the first connect: without it laptop ssh replies leave through the tunnel and ssh dies
+sudo bash "$CONFIG_DIR/scripts/twingate-bypass.sh" --install
+sudo systemctl enable twingate >/dev/null 2>&1
+# a restart drops resource sign-ins, so a rerun leaves a running client alone
+systemctl is-active --quiet twingate || sudo timeout 30 twingate start >/dev/null 2>&1 || true
+TG_STATE=$(twingate status 2>/dev/null | head -1 | grep -o '^[a-z-]*' || true)
+green "  twingate ${TG_STATE:-unknown}, bypass $(systemctl is-active twingate-bypass)"
+dim "  sign-ins (first login, about weekly after, and after each restart): scripts/devbox-auth.sh twingate on the laptop, or DM the bot twingate"
 
 step "Bun"
 [ -x "$HOME/.bun/bin/bun" ] || curl -fsSL https://bun.sh/install | bash >/dev/null
