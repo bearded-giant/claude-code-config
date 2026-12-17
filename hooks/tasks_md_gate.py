@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import importlib.util
 import json
 import os
 import re
@@ -40,45 +41,14 @@ def option(session):
         return ""
 
 
-def git(cwd, *args):
-    try:
-        r = subprocess.run(
-            ["git", "-C", cwd, *args],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return r.stdout.strip() if r.returncode == 0 else ""
-
-
-def tasks_file(cwd):
-    root = git(cwd, "rev-parse", "--show-toplevel")
-    if not root:
-        return None, None
-    try:
-        feats = json.loads(
-            (Path(root) / ".giantmem" / "features" / "features.json").read_text(
-                encoding="utf-8"
-            )
-        )
-    except (OSError, ValueError):
-        return None, None
-    branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
-    live = {
-        k: v
-        for k, v in feats.items()
-        if isinstance(v, dict) and v.get("status") == "in_progress"
-    }
-    name = next((k for k, v in live.items() if v.get("branch") == branch), None)
-    if name is None and len(live) == 1:
-        name = next(iter(live))
-    if name is None:
-        return None, None
-    path = Path(root) / ".giantmem" / "features" / name / "tasks.md"
-    return (name, path) if path.exists() else (None, None)
+def prime():
+    spec = importlib.util.spec_from_file_location(
+        "tasks_prime", HOOKS / "tasks_prime.py"
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def epoch(ts):
@@ -158,8 +128,8 @@ def main():
     start, shipped = turn(data.get("transcript_path") or "")
     if start is None or not shipped:
         return
-    feature, path = tasks_file(data.get("cwd") or os.getcwd())
-    if not path or path.stat().st_mtime >= start:
+    feature, path = prime().tasks_file(data.get("cwd") or os.getcwd())
+    if not feature or path.stat().st_mtime >= start:
         return
     what = ", ".join(dict.fromkeys(shipped))
     print(
