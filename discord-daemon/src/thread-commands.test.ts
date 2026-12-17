@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { authHint, extractUrls, formatScreen, formatUsage, menuKey, menuRefusal, parseMenu, parseThreadCommand, pickItem, runThreadCommand } from './thread-commands.ts'
+import { authHint, callbackPort, countSignIns, extractUrls, signInFailed, formatScreen, formatUsage, menuKey, menuRefusal, parseMenu, parseThreadCommand, pickItem, runThreadCommand } from './thread-commands.ts'
 
 describe('parseThreadCommand', () => {
   test('slash command with args becomes one line', () => {
@@ -294,5 +294,27 @@ describe('authHint', () => {
   test('the screen echo carries it above the link', () => {
     const out = formatScreen(`  Opening the sign-in page:\n  ${link}\n  Waiting for the browser...`)
     expect(out.indexOf('!callback')).toBeLessThan(out.indexOf(`<${link}>`))
+  })
+})
+
+describe('mcp sign-in helpers', () => {
+  const link = 'https://auth.example.test/authorize?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A50970%2Fcallback&state=s'
+
+  test('callbackPort reads a localhost redirect and nothing else', () => {
+    expect(callbackPort(link)).toBe('50970')
+    expect(callbackPort('https://auth.example.test/authorize?redirect_uri=https%3A%2F%2Fapp.test%2Fcb')).toBe('')
+    expect(callbackPort('not a url')).toBe('')
+  })
+
+  test('countSignIns counts only that server, so an old line on screen is a baseline', () => {
+    const raw = '❯ /mcp\n  ⎿  Signed in and connected to plugin:kai:watchtower.\n  ⎿  Signed in and connected to reportslayer.\n'
+    expect(countSignIns(raw, 'watchtower')).toBe(1)
+    expect(countSignIns(raw, 'atlassian')).toBe(0)
+    expect(countSignIns(raw + '  ⎿  Signed in and connected to plugin:kai:watchtower.\n', 'watchtower')).toBe(2)
+  })
+
+  test('signInFailed spots a failed authentication line', () => {
+    expect(signInFailed('  ⎿  Authentication failed: invalid_grant')).toBe(true)
+    expect(signInFailed('  ⎿  Signed in and connected to x.')).toBe(false)
   })
 })

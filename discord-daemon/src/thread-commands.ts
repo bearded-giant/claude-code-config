@@ -148,16 +148,19 @@ export function pickItem(labels: string[], query: string): number | string {
 }
 
 // the sign-in redirect goes to localhost on whatever device opened the link, but the listener is on the box
+export function callbackPort(url: string): string {
+  try {
+    const redirect = new URL(url).searchParams.get('redirect_uri')
+    const r = redirect ? new URL(redirect) : null
+    return r && (r.hostname === 'localhost' || r.hostname === '127.0.0.1') ? r.port : ''
+  } catch {
+    return ''
+  }
+}
+
 export function authHint(urls: string[]): string {
   for (const u of urls) {
-    let port = ''
-    try {
-      const redirect = new URL(u).searchParams.get('redirect_uri')
-      const r = redirect ? new URL(redirect) : null
-      if (r && (r.hostname === 'localhost' || r.hostname === '127.0.0.1')) port = r.port
-    } catch {
-      continue
-    }
+    const port = callbackPort(u)
     if (port) return `after signing in, the browser lands on a failed \`localhost:${port}\` page: send \`!callback <that address>\`. On the laptop, run \`ssh -N -L ${port}:localhost:${port} devbox\` before opening the link and the redirect finishes by itself.`
   }
   return ''
@@ -416,4 +419,73 @@ export function runThreadCommand(
   queue.push({ sessionId: sess.sessionId, line: cmd.line, since: Date.now(), done: later })
   timer ??= setInterval(drain, RETRY_MS)
   return `\`${cmd.line}\` queued: the session is busy, it goes in once the turn ends`
+}
+
+export function countSignIns(raw: string, server: string): number {
+  const q = server.toLowerCase()
+  return stripAnsi(raw).split('\n').filter(l => /signed in|authenticated and connected/i.test(l) && l.toLowerCase().includes(q)).length
+}
+
+export function signInFailed(raw: string): boolean {
+  return /(authentication|sign-in|oauth)[^\n]*(fail|error)/i.test(stripAnsi(raw))
+}
+
+const MCP_DIALOG = /MCP servers?\b|Manage MCP/
+
+// esc on a dialog this does not recognise (an org or trust prompt) can exit claude, so only mcp dialogs get closed
+async function openMcpList(pane: string): Promise<string> {
+  for (let i = 0; i < 4; i++) {
+    const m = readMenu(pane)
+    if (!m) break
+    const dialog = m.lines.slice(m.menu.start).join('\n')
+    if (!MCP_DIALOG.test(dialog)) return 'another dialog is open in the session; close it first'
+    if (/\b\d+ servers?\b/.test(dialog)) return ''
+    sendKeys(pane, [['Escape']])
+    await sleep(KEY_MS)
+  }
+  if (readMenu(pane)) return 'could not get back to the /mcp list'
+  if (paneState(pane) !== 'ready') return 'the session is busy; wait for its turn to end'
+  if (!typeLine(pane, '/mcp')) return 'typing /mcp into the pane failed'
+  for (let i = 0; i < 10; i++) {
+    await sleep(500)
+    const m = readMenu(pane)
+    if (m && /\b\d+ servers?\b/.test(m.lines.slice(m.menu.start).join('\n'))) return ''
+  }
+  return '/mcp did not open its server list'
+}
+
+export type McpAuthStart = { url?: string; port?: string; server?: string; baseline: number; error?: string; screen: string }
+
+export async function startMcpAuth(pane: string, query: string): Promise<McpAuthStart> {
+  const baseline = countSignIns(capturePane(pane) ?? '', query)
+  const fail = (error: string): McpAuthStart => ({ error, baseline, screen: screen(pane) })
+  const opened = await openMcpList(pane)
+  if (opened) return fail(opened)
+  const list = readMenu(pane)!
+  const r = pickItem(list.menu.items.map(i => i.label), query)
+  if (typeof r === 'string') return fail(r)
+  const target = list.menu.items[r]!
+  const server = target.label.split(/\s{2,}/)[0]!.replace(/^[^\p{L}\p{N}]+/u, '')
+  const toServer = await stepTo(pane, menuKey(target.label), target.line > list.menu.pointer)
+  if (toServer) return fail(toServer)
+  await sleep(KEY_MS)
+  const detail = readMenu(pane)
+  const keys = detail?.menu.items.map(i => menuKey(i.label)) ?? []
+  const want = ['authenticate', 'reauthenticate'].find(k => keys.includes(k))
+  if (!detail || !want) return fail(`${server} has no sign-in entry; it may not use OAuth`)
+  const row = detail.menu.items[keys.indexOf(want)]!
+  const toAuth = await stepTo(pane, want, row.line > detail.menu.pointer)
+  if (toAuth) return fail(toAuth)
+  for (let i = 0; i < 15; i++) {
+    await sleep(1000)
+    const raw = capturePane(pane) ?? ''
+    const url = extractUrls(stripAnsi(raw).split('\n')).find(u => callbackPort(u))
+    if (url) return { url, port: callbackPort(url), server, baseline, screen: formatScreen(raw) }
+  }
+  return fail(`no sign-in link appeared for ${server}`)
+}
+
+export function mcpAuthState(pane: string, query: string): { signIns: number; failed: boolean } {
+  const raw = capturePane(pane) ?? ''
+  return { signIns: countSignIns(raw, query), failed: signInFailed(raw) }
 }
