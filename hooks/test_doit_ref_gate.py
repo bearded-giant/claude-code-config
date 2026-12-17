@@ -47,9 +47,6 @@ def run_hook(tmp, text, **extra):
 
 
 def cases(tmp):
-    proj = os.path.join(tmp, "refrepo")
-    os.makedirs(proj)
-    os.environ["CLAUDE_PROJECT_DIR"] = proj
     write_list(
         "refrepo",
         [
@@ -70,8 +67,10 @@ def cases(tmp):
         [{"id": "e", "text": "[bug] 10. fix date reader", "done": False}],
     )
 
-    # the reported case: bare numbers with a verb nobody can decode
-    out = run_hook(tmp, "Next: flip #10 / #11 before launch.")
+    # a bare number names no list, so it is no doit ref
+    assert run_hook(tmp, "Next: flip #10 / #11 before launch.") is None
+    # the reported case: numbers with a verb nobody can decode
+    out = run_hook(tmp, "Next: flip refrepo #10 / #11 before launch.")
     assert out and out["decision"] == "block", out
     assert "refrepo #10 (enable shopper SMS flag)" in out["reason"], out
     # a done item still needs its label, and the dep suffix is not part of it
@@ -109,10 +108,11 @@ def cases(tmp):
     assert run_hook(tmp, "```\nflip #10\n```\ndone") is None
 
     # the retry stop never blocks again, and the bypass env silences it
-    assert run_hook(tmp, "flip #10", stop_hook_active=True) is None
+    assert run_hook(tmp, "flip refrepo #10")
+    assert run_hook(tmp, "flip refrepo #10", stop_hook_active=True) is None
     os.environ[mod.BYPASS_ENV] = "off"
     try:
-        assert run_hook(tmp, "flip #10") is None
+        assert run_hook(tmp, "flip refrepo #10") is None
     finally:
         del os.environ[mod.BYPASS_ENV]
 

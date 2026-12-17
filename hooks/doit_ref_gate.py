@@ -21,6 +21,8 @@ NOT_DOIT = re.compile(
     re.IGNORECASE,
 )
 WORD = re.compile(r"[a-z0-9][\w-]{3,}")
+RANK = re.compile(r"^(?:claude:\s*)?(?:\[[^\]]+\]\s*)?(\d+[a-z]*)\.\s")
+DEPS = re.compile(r"\(dep on ([^)]*)\)\s*$", re.IGNORECASE)
 
 
 def load(name):
@@ -33,16 +35,14 @@ def load(name):
     return mod
 
 
-def labels(p, auto, name, cache):
+def labels(p, name, cache):
     if name not in cache:
         cache[name] = {}
         for t in p.load_todos(os.path.join(p.LISTS_DIR, f"{name}.json")) or []:
             text = t.get("text", "") if isinstance(t, dict) else ""
-            rank = auto.RANK.match(text)
+            rank = RANK.match(text)
             if rank:
-                cache[name][rank.group(1)] = auto.DEPS.sub(
-                    "", text[rank.end() :]
-                ).strip()
+                cache[name][rank.group(1)] = DEPS.sub("", text[rank.end() :]).strip()
     return cache[name]
 
 
@@ -65,7 +65,7 @@ def mentions(line, label):
     return bool(words) and sum(w in low for w in words) >= min(2, len(words))
 
 
-def findings(text, p, auto, session_list):
+def findings(text, p, session_list):
     try:
         names = {f[:-5] for f in os.listdir(p.LISTS_DIR) if f.endswith(".json")}
     except OSError:
@@ -81,7 +81,7 @@ def findings(text, p, auto, session_list):
             if current is None or DEP_CONTEXT.search(before) or NOT_DOIT.search(before):
                 continue
             n = m.group(2)
-            label = labels(p, auto, current, cache).get(n)
+            label = labels(p, current, cache).get(n)
             if label is None or LABELED.match(line, m.end()) or mentions(line, label):
                 continue
             if (current, n) not in seen:
@@ -116,11 +116,9 @@ def main():
     path = data.get("transcript_path")
     if not path:
         return
-    p, auto = load("tasks_prime"), load("auto_mode")
-    cwd = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
-    root = p.git_root(cwd)
     text = load("open_edges_gate").last_assistant_text(path)
-    found = findings(text, p, auto, p.list_name(root))
+    # no session list: a bare #N names no doit item
+    found = findings(text, load("tasks_prime"), None)
     if found:
         print(json.dumps({"decision": "block", "reason": reason(found)}))
 
