@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stop hook: block a final report once when its open-edges list still holds
 work the session could do itself (CLAUDE.md `### Proactive execution` triage),
-or a question parked in doit or a doc instead of asked (`### Strategy visibility`),
+or a question parked in tasks.md or a doc instead of asked (`### Strategy visibility`),
 or a step that points back at an earlier message instead of restating it
 (`### Risk Before Report`).
 
@@ -67,7 +67,7 @@ QUESTION = re.compile(
 )
 # an owed twin, a stated expectation, or a dependency means the item is already a gate or sequenced
 GATE_MARKER = re.compile(
-    r"daily #\d+|\bexpect|\bto check:|\bon failure\b"
+    r"daily #\d+|\bme: daily\b|\bdaily \(|\bexpect|\bto check:|\bon failure\b"
     r"|\bdep on\b|\bblocked (?:by|on)\b|\bwaits? (?:on|for)\b",
     re.IGNORECASE,
 )
@@ -257,13 +257,13 @@ def reason(found):
         )
     if "UNASKED" in tags:
         lines.append(
-            "UNASKED items park a question for the user in doit, a doc, or the report "
+            "UNASKED items park a question for the user in tasks.md, a doc, or the report "
             "(CLAUDE.md ### Strategy visibility: ask, never park). Ask each now with "
             "AskUserQuestion: one question per call, recommended option first, `Decide later` "
-            "last. Answered: record the answer in the doc body or code, close any `decision` "
-            "item and Open Questions entry written for it, drop the line. `Decide later`: keep "
-            "or write the Open Questions entry + `decision` item, list it as "
-            "`deferred by you: <list> #N (<label>)`."
+            "last. Answered: record the answer in the doc body or code, close any `decide:` "
+            "line and Open Questions entry written for it, drop the line. `Decide later`: keep "
+            "or write the Open Questions entry + `decide:` line, list it as "
+            "`deferred by you: tasks N.M (<label>)`."
         )
     if "BACKREF" in tags:
         lines.append(

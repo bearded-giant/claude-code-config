@@ -70,6 +70,11 @@ GATE_SHAPES = """**Open edges**
 - the rest.
 """
 
+OWED_TASKS = """Open edges
+- **Not verified: does `rc_session` reach the Remix server (me: daily 1797516780_7131899).** I inferred it from the apex cookie domain.
+- **Not verified: the vault token works in CI, daily (rotate vault creds).** I inferred it from the role binding.
+"""
+
 WIDE_HEADER = """**Open edges (read these first):**
 - **The numbers below are estimates from reading the code, not measurements.** Neither bucket exists yet.
 
@@ -202,6 +207,7 @@ def main():
     assert tags(NO_SECTION) == [], tags(NO_SECTION)
     assert tags(WIDE_HEADER) == [], tags(WIDE_HEADER)
     assert tags(GATE_SHAPES) == [], tags(GATE_SHAPES)
+    assert tags(OWED_TASKS) == [], tags(OWED_TASKS)
 
     assert tags(PARKED_REPORT) == ["UNASKED"], tags(PARKED_REPORT)
     assert "cap nesting depth" in mod.findings(PARKED_REPORT)[0][1]
@@ -239,6 +245,9 @@ def main():
         out and "[UNASKED]" in out["reason"] and "AskUserQuestion" in out["reason"]
     ), out
     assert "CLOSE/VERIFY" not in out["reason"], out["reason"]
+    assert "in tasks.md, a doc, or the report" in out["reason"], out["reason"]
+    assert "`deferred by you: tasks N.M (<label>)`" in out["reason"], out["reason"]
+    assert "`decision` item" not in out["reason"], out["reason"]
     real_auto_on = mod.auto_on
     mod.auto_on = lambda _sid: True
     try:
