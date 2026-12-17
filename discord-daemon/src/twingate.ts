@@ -6,11 +6,12 @@ const RENOTIFY_MS = 6 * 3_600_000
 
 export type TwingateState = { state: string; url: string | null; locked: boolean }
 
-// `twingate status` glues its first word to the notice after it ("onlineA resource you attempted ...")
+// `twingate status` glues its first word to the notice after it ("onlineA resource you attempted ...");
+// the watched resource reads blank after a client restart and Pending once tried, both locked
 export function parseStatus(status: string, resources: string, resource = AUTH_RESOURCE): TwingateState {
   const locked = resources.split('\n').some(line => {
     const cols = line.split('\t').map(c => c.trim())
-    return cols[0] === resource && cols.at(-1) === 'Pending'
+    return cols[0] === resource && !cols.at(-1)?.startsWith('Auth expires')
   })
   return {
     state: status.match(/^[a-z-]+/)?.[0] ?? 'unknown',

@@ -14,10 +14,11 @@ describe('parseStatus', () => {
   test('resource sign-in glued to the state word', () => {
     expect(parseStatus(LOCKED_STATUS, RESOURCES, 'prod')).toEqual({ state: 'online', url: LINK, locked: true })
   })
-  test('unlocked resource and plain states', () => {
+  test('signed-in, blank after a restart, missing, and plain states', () => {
     expect(parseStatus('online', RESOURCES.replace('Pending', 'Auth expires in 4 days'), 'prod').locked).toBe(false)
+    expect(parseStatus('online', RESOURCES.replace('Pending', ''), 'prod').locked).toBe(true)
+    expect(parseStatus('online', RESOURCES, 'absent').locked).toBe(false)
     expect(parseStatus('not-running', '', 'prod')).toEqual({ state: 'not-running', url: null, locked: false })
-    expect(parseStatus('online', RESOURCES, 'prod-2').locked).toBe(false)
   })
   test('session login', () => {
     expect(parseStatus(`authenticating\n${LINK}\n`, '', 'prod')).toEqual({ state: 'authenticating', url: LINK, locked: false })
