@@ -58,10 +58,10 @@ def test_full_sync_is_idempotent_and_preserves_home_keys(tmp_path):
         json.dumps(
             {
                 "mcpServers": {
-                    "doit": {
+                    "notes": {
                         "type": "stdio",
                         "command": "node",
-                        "args": ["doit.js"],
+                        "args": ["notes.js"],
                         "env": {"K": "V"},
                     },
                     "recharge-snowflake-mcp": {
@@ -133,9 +133,9 @@ def test_full_sync_is_idempotent_and_preserves_home_keys(tmp_path):
     mcp_json = json.loads((cfg_dir / "mcp_config.json").read_text(encoding="utf-8"))
     servers = mcp_json["mcpServers"]
     assert "custom-agy" in servers
-    assert servers["doit"] == {
+    assert servers["notes"] == {
         "command": "node",
-        "args": ["doit.js"],
+        "args": ["notes.js"],
         "env": {"K": "V"},
     }
     assert servers["recharge-snowflake-mcp"]["args"] == [
@@ -179,3 +179,21 @@ def test_full_sync_is_idempotent_and_preserves_home_keys(tmp_path):
         updated_cli["statusLine"]["command"]
         == f"node {(REPO / 'hooks' / 'statusline.js').resolve()}"
     )
+
+
+def test_retired_mcp_is_dropped_from_existing_config(tmp_path):
+    mod = load_sync()
+    claude_json = tmp_path / ".claude.json"
+    claude_json.write_text(
+        json.dumps({"mcpServers": {"doit": {"command": "node", "args": ["x.js"]}}}),
+        encoding="utf-8",
+    )
+    existing = {
+        "mcpServers": {
+            "doit": {"command": "node", "args": ["old.js"]},
+            "recharge-mcp": {"serverUrl": "https://example.com/mcp"},
+        }
+    }
+    out = mod.build_mcp_config({}, claude_json, existing)["mcpServers"]
+    assert "doit" not in out
+    assert "recharge-mcp" in out

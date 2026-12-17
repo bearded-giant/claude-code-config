@@ -83,7 +83,7 @@ description: "Scope guard so tidelock worker runs stay restricted while interact
 
 # Tidelock Worker Scope Guard
 
-When running as a `tidelock` delegate (your prompt is a tidelock contract, your working directory is under `.claude/worktrees/`, or your git branch starts with `tidelock/`), follow the tidelock worker restrictions instead of the git, commit, push, MR/PR, doit, and `.giantmem/` rules in the other global rule files:
+When running as a `tidelock` delegate (your prompt is a tidelock contract, your working directory is under `.claude/worktrees/`, or your git branch starts with `tidelock/`), follow the tidelock worker restrictions instead of the git, commit, push, MR/PR, tasks.md, and `.giantmem/` rules in the other global rule files:
 
 - Never commit, push, or open an MR/PR unless the prompt explicitly asks for it.
 - Never write under `.giantmem/` or any other gitignored path; put notes, findings, decisions, and open questions in your final report instead.
@@ -132,6 +132,7 @@ MCP_REMOTE_SERVERS = {
 }
 
 PROMOTED_KAI_MCPS = {"watchtower", "atlassian"}
+RETIRED_MCPS = {"doit"}
 
 
 def read_repo_text(repo_dir: Path, rel_path: str, from_head: bool) -> str:
@@ -556,6 +557,9 @@ def build_mcp_config(
         norm = _normalize_mcp_server(name, cfg)
         if norm:
             merged[name] = norm
+    # existing entries persist by design, so a retired server is dropped by name
+    for name in RETIRED_MCPS:
+        merged.pop(name, None)
     return {"mcpServers": dict(sorted(merged.items()))}
 
 
