@@ -157,7 +157,7 @@ def link_window(name: str, follow=("", "daily")):
     return key, name, True
 
 
-def stamp_pane(name: str, session_id=None) -> None:
+def stamp_pane(name: str, session_id=None, tasks_path=None) -> None:
     pane = os.environ.get("TMUX_PANE")
     if not os.environ.get("TMUX") or not pane:
         return
@@ -166,6 +166,9 @@ def stamp_pane(name: str, session_id=None) -> None:
     # the devbox daemon's restart resumes the pane's transcript by this id
     if session_id:
         cmd += [";", "set-option", "-pq", "-t", pane, "@claude_session_id", session_id]
+    # set while the file is missing too: the chip tests for it
+    if tasks_path:
+        cmd += [";", "set-option", "-wq", "-t", pane, "@tasks_file", str(tasks_path)]
     with contextlib.suppress(OSError, subprocess.SubprocessError):
         subprocess.run(cmd, capture_output=True, timeout=2, check=False)
 
@@ -652,7 +655,7 @@ def main() -> None:
     )
     window = tmux_window() or "none"
     if interactive():
-        stamp_pane(name, session_id)
+        stamp_pane(name, session_id, tasks_file(root)[1])
     link = link_window(name) if exists and interactive() else None
     if link:
         key, linked, changed = link

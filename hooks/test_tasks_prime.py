@@ -652,6 +652,58 @@ def resolver_cases():
         out = cli("--init", "--cwd", plain, check=False)
         assert out.returncode == 1 and "not a git repo" in out.stderr, out
         assert not os.path.exists(os.path.join(plain, ".giantmem"))
+        stamp_cases(repo, solo, tmp)
+
+
+def stamp_cases(repo, tasks, tmp):
+    calls = []
+    real_run = subprocess.run
+
+    def fake_run(cmd, *a, **kw):
+        if cmd[0] != "tmux":
+            return real_run(cmd, *a, **kw)
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1, "", "")
+
+    saved_env = {
+        k: os.environ.get(k) for k in ("TMUX", "TMUX_PANE", "CLAUDE_PROJECT_DIR")
+    }
+    saved_lists = mod.LISTS_DIR
+    os.environ.update(TMUX="/no/such/socket,1,0", TMUX_PANE="%9")
+    os.environ["CLAUDE_PROJECT_DIR"] = repo
+    vars(mod).update(LISTS_DIR=tmp)
+    subprocess.run = fake_run
+    try:
+        mod.stamp_pane("proj")
+        run_main(json.dumps({"session_id": "sid"}))
+    finally:
+        subprocess.run = real_run
+        vars(mod).update(LISTS_DIR=saved_lists)
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    assert calls[0] == [
+        "tmux",
+        "set-option",
+        "-pq",
+        "-t",
+        "%9",
+        "@doit-pane-list",
+        "proj",
+    ]
+    stamp = next(c for c in calls if "@doit-pane-list" in c and c is not calls[0])
+    assert stamp[-7:] == [
+        ";",
+        "set-option",
+        "-wq",
+        "-t",
+        "%9",
+        "@tasks_file",
+        str(tasks),
+    ], stamp
+    assert "@claude_session_id" in stamp
 
 
 def main() -> None:
