@@ -111,7 +111,7 @@ def prime():
     import importlib.util  # pylint: disable=import-outside-toplevel
 
     spec = importlib.util.spec_from_file_location(
-        "doit_session_prime", ROOT / "hooks" / "doit_session_prime.py"
+        "tasks_prime", ROOT / "hooks" / "tasks_prime.py"
     )
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)

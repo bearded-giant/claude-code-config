@@ -236,7 +236,7 @@ def ready_items(todos, mine=None):
 
 
 def session_todos(cwd):
-    p = load("doit_session_prime")
+    p = load("tasks_prime")
     root = p.git_root(cwd)
     name = p.list_name(root)
     todos = [
@@ -258,7 +258,7 @@ def on_stop(data):
     state = read_state(spath)
     if not (state or wrap_path(sid).exists()):
         return
-    if not load("doit_session_prime").interactive():
+    if not load("tasks_prime").interactive():
         return
     if wrap_owed(data, sid):
         reason = (

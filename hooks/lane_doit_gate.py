@@ -27,7 +27,7 @@ REASON = (
 
 def prime():
     spec = importlib.util.spec_from_file_location(
-        "doit_session_prime", HOOKS / "doit_session_prime.py"
+        "tasks_prime", HOOKS / "tasks_prime.py"
     )
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)

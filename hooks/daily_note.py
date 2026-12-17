@@ -29,7 +29,7 @@ def local_now():
 
 def prime():
     spec = importlib.util.spec_from_file_location(
-        "doit_session_prime", Path(__file__).with_name("doit_session_prime.py")
+        "tasks_prime", Path(__file__).with_name("tasks_prime.py")
     )
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)

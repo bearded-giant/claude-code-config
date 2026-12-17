@@ -19,10 +19,10 @@ Todo text starts `claude:` (case-insensitive) → assigned to model.
 1. `--list <name>` arg → use verbatim
 2. else the session's repo list (one per repo, shared by every worktree and feature):
 
-`hooks/doit_session_prime.py` owns this derivation and the SessionStart block already prints the answer (`doit session list` block: `list:`, `worktree:`, `feature:`); use it verbatim. Re-derive only if cwd / worktree / feature changed mid-session:
+`hooks/tasks_prime.py` owns this derivation and the SessionStart block already prints the answer (`doit session list` block: `list:`, `worktree:`, `feature:`); use it verbatim. Re-derive only if cwd / worktree / feature changed mid-session:
 
 ```bash
-python3 ~/.claude/hooks/doit_session_prime.py --meta --cwd "$(pwd)"
+python3 ~/.claude/hooks/tasks_prime.py --meta --cwd "$(pwd)"
 ```
 
    - `~/dev/claude-code-config` → `claude-code-config`, no worktree

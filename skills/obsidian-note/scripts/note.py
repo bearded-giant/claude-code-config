@@ -50,8 +50,8 @@ def default_project(cwd):
     if not root:
         sys.exit(f"{cwd} is not in a git repo: pass --project")
     # same resolver as the handoff hooks, so a repo's notes and handoffs share one folder
-    hook = Path(__file__).resolve().parents[3] / "hooks" / "doit_session_prime.py"
-    spec = importlib.util.spec_from_file_location("doit_session_prime", hook)
+    hook = Path(__file__).resolve().parents[3] / "hooks" / "tasks_prime.py"
+    spec = importlib.util.spec_from_file_location("tasks_prime", hook)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

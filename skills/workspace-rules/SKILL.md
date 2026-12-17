@@ -70,7 +70,7 @@ The contract between a session that is ending and the next one. It lives in the 
 | feature `in_progress` | `features/{name}.md` |
 | no feature, or work unrelated to the `in_progress` feature | `<branch>.md` (`/` in the branch becomes `-`) |
 
-Never build the path by hand; print it: `python3 ~/.claude/hooks/doit_session_prime.py --handoff-path [--feature <name>] --cwd "$(pwd)"`.
+Never build the path by hand; print it: `python3 ~/.claude/hooks/tasks_prime.py --handoff-path [--feature <name>] --cwd "$(pwd)"`.
 
 The SessionStart hook checks the feature path first, then the branch path, and lists every other `status: ready` handoff of the project, including branches whose worktree is gone. `/clear` handoffs land in `clear/` under the same `handoffs/` dir.
 

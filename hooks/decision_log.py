@@ -34,7 +34,7 @@ def log_path(root):
     base = Path(root) / ".giantmem"
     if not base.is_dir():
         return None, None
-    feature = load("doit_session_prime").active_feature(root)
+    feature = load("tasks_prime").active_feature(root)
     if feature:
         return base / "features" / feature / "decisions.md", ("feature", feature)
     return base / "context" / "decisions.md", ("repo", Path(root).name)
@@ -99,7 +99,7 @@ def main():
     if not isinstance(payload, dict) or not payload.get("answers"):
         payload = data.get("tool_input") or {}
     cwd = data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    path, ident = log_path(load("doit_session_prime").git_root(cwd))
+    path, ident = log_path(load("tasks_prime").git_root(cwd))
     if not path:
         return
     today = dt.date.today().isoformat()

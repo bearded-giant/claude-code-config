@@ -20,9 +20,9 @@ def load(name) -> Any:
 
 
 mod = load("doit_ref_gate")
-prime = load("doit_session_prime")
+prime = load("tasks_prime")
 real_load = mod.load
-mod.load = lambda name: prime if name == "doit_session_prime" else real_load(name)
+mod.load = lambda name: prime if name == "tasks_prime" else real_load(name)
 
 
 def write_list(name, todos):

@@ -116,7 +116,7 @@ def main():
     path = data.get("transcript_path")
     if not path:
         return
-    p, auto = load("doit_session_prime"), load("auto_mode")
+    p, auto = load("tasks_prime"), load("auto_mode")
     cwd = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
     root = p.git_root(cwd)
     text = load("open_edges_gate").last_assistant_text(path)

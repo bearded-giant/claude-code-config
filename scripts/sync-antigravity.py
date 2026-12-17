@@ -359,7 +359,7 @@ def build_hooks_config(repo_dir: Path) -> dict:
                     "command": (
                         f"python3 {adapter} --event SessionStart --tmux ready "
                         "workspace_session_hook ensure_personal_claude claude_context "
-                        "session_prime doit_session_prime daily_note memory_ingest"
+                        "session_prime tasks_prime daily_note memory_ingest"
                     ),
                     "timeout": 20,
                 },

@@ -20,7 +20,7 @@ def load(name) -> Any:
 
 
 mod = load("doit_active_gate")
-prime = load("doit_session_prime")
+prime = load("tasks_prime")
 mod.prime = lambda: prime
 links = []
 prime.link_window = lambda name, follow=("", "daily"): links.append((name, follow))

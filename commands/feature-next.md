@@ -16,7 +16,7 @@ Read-only, informational. Never writes docs, todos, or MRs, and never enforces t
 2. doit list: use the `list:` / `worktree:` / `feature:` lines from the SessionStart `doit session list` block. Re-derive only if cwd, worktree, or feature changed:
 
    ```bash
-   python3 ~/.claude/hooks/doit_session_prime.py --meta --cwd "$(pwd)"
+   python3 ~/.claude/hooks/tasks_prime.py --meta --cwd "$(pwd)"
    ```
 
    Then `list_todos` with `list=<name>` (doit MCP only, never the JSON): feature report → `feature=<feature>`; bare-repo report → `worktree=<worktree>` when one printed. The repo list holds every worktree's and feature's items, so an unfiltered call over-reports. A `claude:` prefix marks claude's items; everything else is the user's.
@@ -36,7 +36,7 @@ Read-only, informational. Never writes docs, todos, or MRs, and never enforces t
 
    Pull the state (draft / open / merged / closed), the pipeline result, and the unresolved thread count.
 
-4. Feature docs: unchecked items in `tasks.md`. Also the handoff (`python3 ~/.claude/hooks/doit_session_prime.py --handoff-path --feature <name> --cwd "$(pwd)"`, then the same without `--feature`) when it is `status: ready`: its `Open edges` feed Blocked and its `Start here` feeds Next. A ready handoff older than the branch's last commit is listed as stale (workspace-rules `## Handoff`).
+4. Feature docs: unchecked items in `tasks.md`. Also the handoff (`python3 ~/.claude/hooks/tasks_prime.py --handoff-path --feature <name> --cwd "$(pwd)"`, then the same without `--feature`) when it is `status: ready`: its `Open edges` feed Blocked and its `Start here` feeds Next. A ready handoff older than the branch's last commit is listed as stale (workspace-rules `## Handoff`).
 
 ## Output
 

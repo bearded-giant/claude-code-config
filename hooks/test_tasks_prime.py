@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location(
-    "doit_session_prime", Path(__file__).with_name("doit_session_prime.py")
+    "tasks_prime", Path(__file__).with_name("tasks_prime.py")
 )
 assert spec and spec.loader
 mod = importlib.util.module_from_spec(spec)
@@ -273,7 +273,7 @@ def path_cases(tmp):
     meta = subprocess.run(
         [
             sys.executable,
-            str(Path(__file__).with_name("doit_session_prime.py")),
+            str(Path(__file__).with_name("tasks_prime.py")),
             "--meta",
             "--cwd",
             linked,
@@ -293,7 +293,7 @@ def path_cases(tmp):
     out = subprocess.run(
         [
             sys.executable,
-            str(Path(__file__).with_name("doit_session_prime.py")),
+            str(Path(__file__).with_name("tasks_prime.py")),
             "--handoff-path",
             "--feature",
             "auth",
