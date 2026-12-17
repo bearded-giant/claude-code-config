@@ -21,7 +21,7 @@ import base64, json, os, shutil, subprocess, sys
 from pathlib import Path
 home = Path.home()
 os.environ["PATH"] = f"{home}/.local/bin:{home}/.bun/bin:{os.environ.get('PATH', '')}"
-want = json.loads(base64.b64decode(sys.argv[1]))
+want = json.loads(base64.b64decode(DATA))
 state_file = home / ".claude/state/devbox_sync.json"
 try:
     prev = json.loads(state_file.read_text())
@@ -81,6 +81,22 @@ if settings.get("enabledPlugins") != want["plugins"]:
     tmp.replace(settings_path)
     out.append("enabledPlugins now match the laptop")
 
+for slot, clients in (want.get("clients") or {}).items():
+    cred_path = home / f".claude-{slot}/.credentials.json"
+    if not clients or not cred_path.is_file():
+        continue
+    cred = json.loads(cred_path.read_text())
+    have_clients = cred.get("mcpOAuthClientConfig") or {}
+    changed = sorted(k.split("|")[0] for k, v in clients.items() if have_clients.get(k) != v)
+    if changed:
+        cred["mcpOAuthClientConfig"] = {**have_clients, **clients}
+        tmp = cred_path.with_suffix(".sync.tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            json.dump(cred, fh)
+        tmp.replace(cred_path)
+        out.append(f"{slot} slot: OAuth client secrets for {', '.join(changed)}")
+
 state_file.parent.mkdir(parents=True, exist_ok=True)
 state_file.write_text(json.dumps({"user": sorted(want["user"]), "projects": {p: sorted(s) for p, s in want["projects"].items()}}))
 print("\n".join(out) or "in sync")
@@ -97,6 +113,26 @@ def shell_digest():
     return h.hexdigest()
 
 
+def slot_clients():
+    out = {}
+    for slot in ("team", "ent"):
+        tag = hashlib.sha256(str(HOME / f".claude-{slot}").encode()).hexdigest()[:8]
+        try:
+            raw = subprocess.run(
+                ["security", "find-generic-password", "-s", f"Claude Code-credentials-{tag}", "-w"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            ).stdout
+            clients = json.loads(raw).get("mcpOAuthClientConfig") or {} if raw.strip() else {}
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            clients = {}
+        if clients:
+            out[slot] = clients
+    return out
+
+
 def desired():
     cj = json.loads((HOME / ".claude.json").read_text(encoding="utf-8"))
     settings = json.loads((HOME / ".claude/settings.json").read_text(encoding="utf-8"))
@@ -106,6 +142,7 @@ def desired():
         "projects": projects,
         "plugins": settings.get("enabledPlugins") or {},
         "shell": shell_digest(),
+        "clients": slot_clients(),
     }
 
 
@@ -128,11 +165,15 @@ def digest(payload):
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
+# the payload rides inside the script on stdin: as an argument the client secrets would show in ps on both machines
+def remote_script(payload):
+    return f"DATA = {json.dumps(base64.b64encode(json.dumps(payload).encode()).decode())}\n{REMOTE}"
+
+
 def push(payload):
-    data = base64.b64encode(json.dumps(payload).encode()).decode()
     r = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", BOX, "python3", "-", data],
-        input=REMOTE,
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", BOX, "python3", "-"],
+        input=remote_script(payload),
         capture_output=True,
         text=True,
         timeout=600,

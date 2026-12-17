@@ -1,4 +1,3 @@
-import base64
 import hashlib
 import importlib.util
 import json
@@ -31,9 +30,8 @@ def box(tmp, servers, prev=None, projects=None):
 
 
 def run_remote(home, want):
-    data = base64.b64encode(json.dumps(want).encode()).decode()
     env = {**os.environ, "HOME": str(home)}
-    r = subprocess.run(["python3", "-", data], input=mod.REMOTE, env=env, capture_output=True, text=True, check=False)
+    r = subprocess.run(["python3", "-"], input=mod.remote_script(want), env=env, capture_output=True, text=True, check=False)
     assert r.returncode == 0, r.stderr
     return r.stdout
 
@@ -102,6 +100,7 @@ def test_unchanged_payload_skips_the_push():
             STAMP=home / ".claude/state/devbox_sync.hash",
             LOG=home / ".claude/state/devbox_sync.log",
             platform=type("P", (), {"system": staticmethod(lambda: "Darwin")}),
+            slot_clients=lambda: {},
         )
         mod.subprocess.Popen, real = (lambda *a, **k: spawned.append(a)), mod.subprocess.Popen
         try:
@@ -139,3 +138,26 @@ def test_shell_digest_follows_content_and_skips_junk():
         assert mod.shell_digest() != first
         mod.HOME = home / "nowhere"
         assert mod.shell_digest() == hashlib.sha256().hexdigest()
+
+
+def test_client_secrets_merge_into_the_matching_slot_without_echoing_them():
+    with tempfile.TemporaryDirectory() as tmp:
+        home, _ = box(tmp, {})
+        slot = home / ".claude-ent"
+        slot.mkdir()
+        cred = slot / ".credentials.json"
+        cred.write_text(json.dumps({"claudeAiOauth": {"x": 1}, "mcpOAuth": {"s|1": {}}, "mcpOAuthClientConfig": {"box-only|9": {"clientSecret": "keep"}}}))
+        want = {"user": {}, "projects": {}, "plugins": {"old@x": True}, "clients": {"ent": {"slayer-staff|abc": {"clientSecret": "s3cr3t-value"}}, "team": {"x|1": {"clientSecret": "no-slot"}}}}
+        out = run_remote(home, want)
+        merged = json.loads(cred.read_text())
+        assert merged["mcpOAuthClientConfig"] == {"box-only|9": {"clientSecret": "keep"}, "slayer-staff|abc": {"clientSecret": "s3cr3t-value"}}
+        assert merged["claudeAiOauth"] == {"x": 1} and merged["mcpOAuth"] == {"s|1": {}}
+        assert oct(cred.stat().st_mode & 0o777) == "0o600"
+        assert "ent slot: OAuth client secrets for slayer-staff" in out
+        assert "s3cr3t-value" not in out and "team slot" not in out
+        assert "enabledPlugins" not in run_remote(home, want) and "client secrets" not in run_remote(home, want)
+
+
+def test_the_payload_stays_out_of_argv():
+    script = mod.remote_script({"clients": {"ent": {"a|1": {"clientSecret": "zzz"}}}})
+    assert script.startswith("DATA = ") and "zzz" not in script
