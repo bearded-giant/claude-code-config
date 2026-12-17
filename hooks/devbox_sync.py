@@ -114,7 +114,7 @@ def shell_digest():
 
 
 def slot_clients():
-    out = {}
+    out: dict = {}
     for slot in ("team", "ent"):
         tag = hashlib.sha256(str(HOME / f".claude-{slot}").encode()).hexdigest()[:8]
         try:
@@ -128,9 +128,9 @@ def slot_clients():
             clients = json.loads(raw).get("mcpOAuthClientConfig") or {} if raw.strip() else {}
         except (OSError, ValueError, subprocess.TimeoutExpired):
             clients = {}
-        if clients:
-            out[slot] = clients
-    return out
+        out.update(clients)
+    # a client secret belongs to the clientId in the server's config, not to a login slot
+    return {slot: out for slot in ("team", "ent")} if out else {}
 
 
 def desired():
