@@ -130,7 +130,7 @@ Then STOP. Do NOT add a closing summary. Do NOT offer next steps. Do NOT explain
 
 In autonomous mode, STOP ends this chain only; continue with the next piece in scope.
 
-Inside a longer turn (several branches shipped, doc or doit work after): the turn's final message still ends with every MR URL, one per line as `<repo>!N <url>`, after all other output. `hooks/created_links_gate.py` opens new MRs in the browser; don't `open` them yourself.
+Inside a longer turn (several branches shipped, doc or tasks work after): the turn's final message still ends with every MR URL, one per line as `<repo>!N <url>`, after all other output. `hooks/created_links_gate.py` opens new MRs in the browser; don't `open` them yourself.
 
 ## Failure handling
 

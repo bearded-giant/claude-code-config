@@ -16,7 +16,7 @@ The better lever is compacting at a task boundary yourself with `/compact next: 
 
 ## What the summary keeps
 
-The PreCompact hook in `settings.json` prints `config/compact-instructions.md`. Claude Code takes the stdout of PreCompact hooks as the compaction's custom instructions and merges it with any `/compact <args>`. The instructions ask the summary to keep every file touched, findings marked verified or inferred, commits and MRs and doit items, decisions and the user's corrections, the open state with the next step, and identifiers word for word. It runs on every compaction, manual or auto. `/clear` doesn't compact, so `clear_capsule.py` feeds the same instructions to a background writer that saves a handoff file instead.
+The PreCompact hook in `settings.json` prints `config/compact-instructions.md`. Claude Code takes the stdout of PreCompact hooks as the compaction's custom instructions and merges it with any `/compact <args>`. The instructions ask the summary to keep every file touched, findings marked verified or inferred, commits and MRs and task lines, decisions and the user's corrections, the open state with the next step, and identifiers word for word. It runs on every compaction, manual or auto. `/clear` doesn't compact, so `clear_capsule.py` feeds the same instructions to a background writer that saves a handoff file instead.
 
 That only works while every other PreCompact hook keeps its stdout empty. Anything a PreCompact hook prints ends up in the compaction prompt.
 

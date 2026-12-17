@@ -33,8 +33,8 @@
 | `/complete-feature {name}` | Mark feature complete |
 | `/abandon-feature {name}` | Abandon feature (no spec merge) + archive |
 | `/feature-report {name}` | Generate QA validation report |
-| `feature-management` | Feature folder lifecycle, "create a plan" disambiguation, feature-scoped output routing, feature doit items |
-| `/wrap` | Pre-exit gate: git and MR state, doit sync, feature or repo docs, running processes, handoff; ends with `safe to exit: yes\|no` (`--feature`, `--no-handoff`) |
+| `feature-management` | Feature folder lifecycle, "create a plan" disambiguation, feature-scoped output routing, tasks contract (the session work list; owed actions via `scripts/owe.py`) |
+| `/wrap` | Pre-exit gate: git and MR state, tasks file sync, feature or repo docs, running processes, handoff; ends with `safe to exit: yes\|no` (`--feature`, `--no-handoff`) |
 
 ## Todos
 
