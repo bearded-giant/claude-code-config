@@ -111,6 +111,7 @@ Both directions deliver staged and unstaged changes as unstaged, and leave ignor
 | `$BRIDGE/sandbox/` | throwaway sessions not tied to a repo: `start` with no path lands here. The SessionStart hooks drop a `.giantmem/` in it; harmless |
 | `$BRIDGE/dev/...` | repos, same layout as the laptop, cloned by `devbox-clone-repos.sh` |
 | `$BRIDGE/.claude/projects` | transcripts, synced |
+| `$BRIDGE/giantmem_archive/bundles` | the box's session bundles, copied one way to the laptop's archive by the `giantmem-bundles` mutagen session (giantmem indexes them there); a session that ran on both machines keeps the laptop's `bundle.json` and transcript copy, which shows as mutagen conflicts and loses nothing, since the live transcript syncs through `.claude/projects` |
 | `$BRIDGE/.local/share/nvim/doit` | doit lists, a replica that doitd keeps in step with the doit server (`session.json` stays per machine) |
 | `$BRIDGE/Recharge-Notes` | the vault, synced |
 | `<repo>/.giantmem` | synced only for repos you added with `mutagen-sync-giantmem.sh`; everything else about giantmem (the `.db` files) is rebuilt per machine by the ingest timer |
