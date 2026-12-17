@@ -15,8 +15,6 @@ AUTO_PROMPT = re.compile(r"^/auto(?:\s+(.*))?$", re.DOTALL)
 TO_LINE = re.compile(r"^To (\S+)\s*$")
 # git push porcelain-ish summary: " <flag> <summary> <src> -> <dst>"; ! is rejected
 REF_LINE = re.compile(r"^ ([ +*=]) .*?\S+ -> (\S+)")
-RANK = re.compile(r"^(?:claude:\s*)?(?:\[[^\]]+\]\s*)?(\d+[a-z]*)\.\s")
-DEPS = re.compile(r"\(dep on ([^)]*)\)\s*$", re.IGNORECASE)
 WRAP_TYPED = "<command-name>/wrap</command-name>"
 
 
@@ -211,42 +209,12 @@ def has_mr(repo, branch):
         return None
 
 
-def ready_items(todos, mine=None):
-    open_ranks = {
-        m.group(1)
-        for t in todos
-        if isinstance(t, dict)
-        and not t.get("done")
-        and (m := RANK.match(t.get("text", "")))
-    }
-    ready = []
-    for t in todos if mine is None else mine:
-        if (
-            not isinstance(t, dict)
-            or t.get("done")
-            or not t.get("text", "").startswith("claude:")
-        ):
-            continue
-        text = t["text"]
-        deps = DEPS.search(text)
-        if deps and set(re.findall(r"#(\d+[a-z]*)", deps.group(1))) & open_ranks:
-            continue
-        ready.append(text)
-    return ready
-
-
-def session_todos(cwd):
+def session_tasks(cwd):
     p = load("tasks_prime")
-    root = p.git_root(cwd)
-    name = p.list_name(root)
-    todos = [
-        t
-        for t in p.load_todos(os.path.join(p.LISTS_DIR, f"{name}.json")) or []
-        if isinstance(t, dict)
-    ]
-    # the repo list is shared by parallel sessions; only this worktree's queue blocks this stop
-    mine, _, _ = p.split_scope(todos, p.worktree_name(root), p.active_feature(root))
-    return name, todos, mine
+    _, path = p.tasks_file(p.git_root(cwd))
+    if path is None or not path.exists():
+        return path, []
+    return path, p.ready(p.parse_tasks(path.read_text(encoding="utf-8")))
 
 
 def on_stop(data):
@@ -270,8 +238,7 @@ def on_stop(data):
     if not state:
         return
     cwd = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
-    name, todos, mine = session_todos(cwd)
-    ready = ready_items(todos, mine)
+    path, ready = session_tasks(cwd)
     shipped = {tuple(s) for s in state.get("shipped", [])}
     unshipped = []
     for repo, branch in pushes_since(
@@ -292,10 +259,11 @@ def on_stop(data):
         f"auto_mode gate: autonomous mode is on (scope: {state.get('scope')}) and work is left."
     ]
     if ready:
-        lines.append(f'Ready `claude:` items on "{name}" (no open deps):')
-        lines += [f"  {t}" for t in ready]
+        lines.append(f"Ready lines in {path} (no open deps):")
+        lines += [f"  {i['handle']} {i['text']}".rstrip() for i in ready]
         lines.append(
-            "Work them. One that only the user can unblock: add a `gate` item naming the ask and dep the item on it."
+            "Work them. One that only the user can unblock: "
+            "`python3 ~/.claude/scripts/owe.py add` it and tag the line (me: daily <id>)."
         )
     if unshipped:
         lines.append("Pushed since auto mode started, no MR/PR:")

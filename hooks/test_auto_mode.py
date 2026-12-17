@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -36,8 +37,9 @@ class Prime:
 
 real_load = mod.load
 mod.load = lambda name: Prime if name == "tasks_prime" else real_load(name)
-todos: list = []
-mod.session_todos = lambda _cwd: ("proj", todos, todos)
+ready_now: list = []
+real_session_tasks = mod.session_tasks
+mod.session_tasks = lambda _cwd: (Path("/r/.giantmem/tasks.md"), ready_now)
 mr_answers: dict = {}
 lookups: list = []
 
@@ -114,19 +116,28 @@ assert mod.parse_pushes(FORCED) == [("gitlab.rechargeapps.net/g/p", "feat-z")]
 assert mod.repo_of("ssh://git@host:2222/g/p.git") == "host/g/p"
 assert mod.repo_of("git@github.com:me/r.git") == "github.com/me/r"
 
-# ready items: claude-only, deps on open items excluded, deps on done items ready
-items = [
-    {"text": "claude: [bug] 1. fix parser", "done": False},
-    {"text": "claude: [chore] 2. wire flag (dep on #3)", "done": False},
-    {"text": "[gate] 3. pick flag name", "done": False},
-    {"text": "claude: [chore] 4. docs (dep on #5)", "done": False},
-    {"text": "claude: [chore] 5. old", "done": True},
-    {"text": "[owe] 6. rotate key", "done": False},
-]
-assert mod.ready_items(items) == [
-    "claude: [bug] 1. fix parser",
-    "claude: [chore] 4. docs (dep on #5)",
-]
+# ready lines: open, every dep closed, not waiting on the user
+repo_dir = tmp.resolve() / "repo"
+subprocess.run(["git", "init", "-q", str(repo_dir)], check=True)
+(repo_dir / ".giantmem").mkdir()
+(repo_dir / ".giantmem" / "tasks.md").write_text(
+    "- [ ] 1.1 fix parser\n"
+    "- [ ] 1.2 wire flag (dep 1.3)\n"
+    "- [ ] 1.3 pick flag name (me: daily 17_1)\n"
+    "- [ ] 1.4 docs (dep 1.5)\n"
+    "- [x] 1.5 old (sha abc1234)\n"
+    "- [ ] 1.6 pick scope (decide: design.md)\n"
+)
+mod.load = real_load
+try:
+    tasks_path, ready = real_session_tasks(str(repo_dir))
+    assert tasks_path == repo_dir / ".giantmem" / "tasks.md", tasks_path
+    assert [i["handle"] for i in ready] == ["1.1", "1.4"], ready
+    (repo_dir / ".giantmem" / "tasks.md").unlink()
+    assert real_session_tasks(str(repo_dir))[1] == []
+    assert real_session_tasks(str(tmp / "state")) == (None, [])
+finally:
+    mod.load = lambda name: Prime if name == "tasks_prime" else real_load(name)
 
 # /auto on writes state and reminds; other prompts keep reminding; /auto off clears
 out = run(
@@ -177,7 +188,7 @@ assert (
 
 # stop in auto mode: ready item + pushed branch with no MR -> block naming both
 mod.turn_on("s3", "plan.md")
-todos[:] = items
+ready_now[:] = ready
 key = ("gitlab.rechargeapps.net/ai-tooling/monitor", "feat-x")
 mr_answers[key] = False
 out = json.loads(
@@ -194,6 +205,11 @@ assert (
     "fix parser" in out["reason"] and "ai-tooling/monitor feat-x" in out["reason"]
 ), out["reason"]
 assert "wire flag" not in out["reason"]
+assert (
+    "Ready lines in /r/.giantmem/tasks.md (no open deps):\n  1.1 fix parser\n  1.4 docs"
+    in out["reason"]
+), out["reason"]
+assert "(me: daily <id>)" in out["reason"]
 
 # retry stop passes
 assert (
@@ -209,7 +225,7 @@ assert (
 )
 
 # MR exists and nothing ready -> pass, and the branch is cached so it is not looked up again
-todos[:] = [{"text": "claude: [bug] 1. fix parser", "done": True}]
+ready_now.clear()
 mr_answers[key] = True
 path = transcript(GITLAB_NEW)
 assert (
@@ -273,7 +289,7 @@ SKILL_OTHER = [
 TYPED_WRAP = (
     "<command-message>wrap</command-message>\n<command-name>/wrap</command-name>"
 )
-todos[:] = []
+ready_now.clear()
 
 os.environ["CLAUDE_CODE_SESSION_ID"] = "s5"
 mod.turn_on("s5", "plan.md")
