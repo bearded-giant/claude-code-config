@@ -14,4 +14,4 @@ After it runs:
 2. `.giantmem/features/` missing → tell user to run `/ws-init`.
 3. Success → summarize from JSON (branch+base, created-vs-reused, status+why, paired).
 4. Echo Open Questions only if `open_questions` != `"none (placeholder only)"`. Offer to draft intent/scope from the feature goal.
-5. No doit list to create: the repo list (SessionStart `list:` line) covers every feature. For the rest of the session every new doit item for this feature, any status incl. `pending`, passes `feature=<name>` on that list, even while SessionStart primed another feature. Never call `switch_list`: tmux window links are the user's view state.
+5. The scaffolded `.giantmem/features/<name>/tasks.md` is the feature's work list. For the rest of the session every line for this feature, any status incl. `pending`, goes there, even while SessionStart primed another feature's file (`feature-management` `## Tasks contract`).
