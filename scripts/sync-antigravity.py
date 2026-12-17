@@ -463,7 +463,7 @@ def build_hooks_config(repo_dir: Path) -> dict:
                     "type": "command",
                     "command": (
                         f"python3 {adapter} --event Stop --tmux ready "
-                        "debug_stop_check open_edges_gate doit_active_gate "
+                        "debug_stop_check open_edges_gate "
                         "doit_ref_gate created_links_gate auto_mode session_bundle"
                     ),
                     "timeout": 20,

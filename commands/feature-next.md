@@ -3,7 +3,7 @@ description: "Feature or repo status: next ready artifact (artifacts.json + arti
 argument-hint: "[feature-name]"
 ---
 
-Read-only, informational. Never writes docs, todos, or MRs, and never enforces the DAG. One exception: when no doit item in this worktree is `in_progress`, `start_todo` the item Next leads with, so the user's chip shows it (`doit_active_gate` blocks the stop otherwise). The user can skip any artifact; never push back.
+Read-only, informational. Never writes docs, todos, or MRs, and never enforces the DAG. One exception: when no doit item in this worktree is `in_progress`, `start_todo` the item Next leads with, so the user's chip shows it. The user can skip any artifact; never push back.
 
 ## Gather (independent, run in parallel)
 

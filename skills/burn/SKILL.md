@@ -50,7 +50,7 @@ ONE list per run. Other lists untouched. Sessions in other worktrees share this 
    - sev-5 (data loss, security, prod mutation) → stop, flag for human.
 4. **Close (success)** — `complete_todo` (mark done) + `add_note` mode=`append` with the completion record (below). `append` keeps the user's original note (doc / script / context) intact.
 5. **Blocked** (missing info / needs decision / external dep) → `add_note` (append) `BLOCKED {ts} — {what's needed}`, `revert_todo` (→ pending, re-queueable). Then: a question only the user can answer (missing info, design decision) → collect it and continue; when the queue stops, ask each via AskUserQuestion (one per call, recommended first, `Decide later` last). Answered → note the answer on the item and burn it this run. `Decide later` → design decision: add it to the item's `ref:` doc Open Questions and mirror it as a `decision` on the same list, no `owe` (`feature-management` → `### Decision mirror`); missing info: `add_todo owe=true type=unblock` (text: what the user must supply). An action only the user can do (credentials, console) → `add_todo owe=true type=unblock` on the same list now, so it lands in `daily`. External dep (another team, a release, an MR merge) → `deps` on the item it waits for, or a BLOCKED note naming it, no `owe` (`feature-management` → `### Owed items → daily twin` bar). Set the blocked item's `deps` to any new rank. Collect for end summary, continue.
-6. Next item. Stopping (queue empty, blocked, or `--max` hit) → `start_todo` the next item first, the user's blocker when one exists (`doit_active_gate` blocks a stop while this worktree has pending items and none `in_progress`).
+6. Next item. Stopping (queue empty, blocked, or `--max` hit) → `start_todo` the next item first, the user's blocker when one exists.
 
 ## Completion record (appended on done)
 
@@ -84,7 +84,7 @@ NOT stop conditions while `claude:` items stay pending: a summary naming the nex
 | `--list <name>` | target list override |
 | `--priority <level>` | burn this level + above (`critical` / `urgent` / `important`) |
 | `--max <N>` | cap items this run |
-| `--dry-run` | print the ordered queue + per-item plan, execute nothing; the one write is `start_todo` on the queue head when nothing in this worktree is `in_progress` (`doit_active_gate`) |
+| `--dry-run` | print the ordered queue + per-item plan, execute nothing; the one write is `start_todo` on the queue head when nothing in this worktree is `in_progress` |
 
 ## End summary
 
