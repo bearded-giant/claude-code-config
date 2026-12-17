@@ -33,12 +33,12 @@ def main():
         assert out.startswith("CAVEMAN MODE ACTIVE (full)."), out
         assert "SCOPE: stay in lane" in out
 
-        # confirm-and-wait strategy and parent-only doit rules must not reach subagents
+        # confirm-and-wait strategy and parent-only tasks rules must not reach subagents
         constraints.write_text(
-            "SCOPE: a\nSTRATEGY: confirm and wait\nDOIT LIST: todos\nGIT: push\nTIME: fast"
+            "SCOPE: a\nSTRATEGY: confirm and wait\nTASKS: lines\nGIT: push\nTIME: fast"
         )
         out = run(flag, constraints)
-        assert "confirm and wait" not in out and "DOIT LIST" not in out, out
+        assert "confirm and wait" not in out and "TASKS:" not in out, out
         assert "GIT:" not in out, out
         assert "STRATEGY: no user to confirm with" in out and "TIME: fast" in out, out
 
