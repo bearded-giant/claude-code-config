@@ -25,7 +25,7 @@ Format: numbered list, mark blocking vs non-blocking.
 
 Remove the section once answered.
 
-Ask before writing an entry: a question for the user is an AskUserQuestion call in the turn the doc is written, and the answer goes in the doc body. Only a `Decide later` answer, or no user to ask (`/auto`, subagent, workflow), makes an entry. Each entry mirrors 1:1 to a doit `decision` item, written with the doc and closed once the doc resolves it → `feature-management` → `### Decision mirror`.
+Ask before writing an entry: a question for the user is an AskUserQuestion call in the turn the doc is written, and the answer goes in the doc body. Only a `Decide later` answer, or no user to ask (`/auto`, subagent, workflow), makes an entry. Each entry has one `decide:` line in its tasks file, written with the doc and closed once the doc resolves it → `feature-management` → `### Deferred decisions`.
 
 ## Global directories — always at `.giantmem/` level
 
@@ -36,6 +36,7 @@ Ask before writing an entry: a question for the user is an AskUserQuestion call 
 | `features/{name}/proposal.md` | Feature intent (renamed from spec.md) | Medium, structured | Intent + scope + approach |
 | `features/{name}/design.md` | Technical design (optional) | Medium | Architecture, decisions, file changes |
 | `features/{name}/tasks.md` | Checkbox list | Hierarchical | Auto-status from checkbox % |
+| `tasks.md` | Worktree tasks (work outside a feature), checkbox list | Label per line, detail in sub-bullets | `- [ ] N.M label (tags)`; scaffold via `tasks_prime.py --init` (`feature-management` `## Tasks contract`) |
 | `features/{name}/specs/{domain}/spec.md` | Delta-spec | Structured | ADDED / MODIFIED / REMOVED Requirements |
 | `features/{name}/facts.md` | Quick lookup | Terse, key-value | Beta flags, config keys, test cmds |
 | `features/{name}/decisions.md` | Decision log | Table rows, append-only | `# \| decision \| options \| choice \| by \| why`; rules in `feature-management` `## Decision log` |
@@ -84,12 +85,12 @@ Sections in fixed order; omit empty ones, except `## Paste prompt`: every handof
 
 ```markdown
 ## Open Questions for User   only when there are any
-## Open edges                blockers, gaps, and items the user waived during /wrap; owed items by `daily #N (<label>)`
+## Open edges                blockers, gaps, and items the user waived during /wrap; owed items by `daily (<label>)`
 ## Start here                numbered, exact commands; step 1 runs as-is
 ## State
 - repos: absolute path, branch, HEAD sha, pushed or not, each MR as `repo!N` plus its full URL, and its state
 - running: process, how it was started, port/pid, left up or torn down, restart command
-- doit: list name, pending count, next 3 by do-order
+- tasks: file path, open count, next 3 open lines
 ## Decisions                 non-obvious choices, one line of why each
 ## External docs             absolute paths / URLs of docs outside this dir (vault notes, other repos, hub or claude.ai artifacts)
 ## Paste prompt              fenced block: the complete prompt for the new session
