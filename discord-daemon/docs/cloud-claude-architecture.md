@@ -181,9 +181,13 @@ dclaude  (= claude --dangerously-load-development-channels server:discord --dang
         └─► session_id = `cwd-<sha1(cwd)[:8]>-<rand[:8]>`  (fresh per lift; CLAUDE_SESSION_ID overrides; CLAUDE_SESSION_STABLE=1 for legacy cwd-derived id)
         └─► POST /sessions {session_id, label, cwd, pid}
               ├─► registry.get(session_id) hit?
-              │     ├─ yes  → reuse existing threadId, flip state → 'active'
-              │     └─ no   → daemon.discord.createSessionThread(label, cwd)
-              │                  └─► thread "<label>-<id>" appears in Discord
+              │     ├─ yes  → reuse existing threadId, unarchive, flip state → 'active'
+              │     └─ no   → planThread(cwd): entries in the same cwd that are dormant or whose pid is gone
+              │           ├─ any  → newest one's thread is taken over (unarchived, "online" posted);
+              │           │         that entry is replaced, older ones are deleted with their threads
+              │           └─ none → createSessionThread(label, cwd): thread "<label>" appears,
+              │                     or "<label>-<id>" when a live session already holds the cwd
+              │                     (the "started a thread" notice is deleted from the channel)
               └─► returns {threadId} to session-mcp
         └─► open SSE /sessions/:id/inbox  (long-lived)
         └─► heartbeat every 30s
@@ -194,12 +198,14 @@ claude exits / SIGTERM   (soft close — preserves thread mapping)
               ├─ state → 'dormant', subscribers cleared, entry retained
               └─ thread archived in Discord (auto-unarchives on next send)
 
-Re-lift same cwd  →  NEW session_id (random suffix)  →  NEW thread
-Resume specific past thread  →  CLAUDE_SESSION_ID=<old-id> dclaude  →  reattach
+Re-lift same cwd  →  NEW session_id (random suffix)  →  same thread, entry replaced
+Keep one exact entry  →  CLAUDE_SESSION_ID=<id> dclaude  →  reattach (DM restart does this)
 Legacy stable-per-cwd  →  CLAUDE_SESSION_STABLE=1 dclaude  →  cwd-<sha1[:16]>
 
 Hard removal (intentional teardown):
-  DM `kill <label>` → registry.delete(session_id) + archive thread.
+  DM `kill <label>` → registry.delete(session_id) + delete thread.
+  DM `prune`, dormant past DORMANT_PRUNE_DAYS → same for every dormant entry.
+  DM `tidy [--yes]` → delete bot threads no entry points at + leftover notices.
 ```
 
 ### Inbound message (Discord → claude)
@@ -237,7 +243,7 @@ Discord user DMs the bot
         └─► access.allowFrom check
         └─► control.handleControlDM(text)
               └─► "list" → registry.list() → markdown table (active + dormant tagged)
-              └─► "kill <label>" → registry.delete (hard) + thread archive
+              └─► "kill <label>" → registry.delete (hard) + thread delete
               └─► "status <label>" → registry.get + format (includes state)
         └─► msg.reply(text)
 ```
@@ -300,8 +306,8 @@ Distinct prefixes mean keys for the outer tmux don't accidentally fire on the in
 | Reopen laptop | `cvps` from the repo dir (or `ssh devbox; tmux attach`) → exact prior state. |
 | Daemon crashes | systemd restarts (Restart=always, 5s). Sessions reconnect SSE on backoff. |
 | Discord gateway drops | discord.js auto-reconnects. SessionsMC keep heartbeating. |
-| Claude session crashes | Heartbeat stops. After 90s daemon marks session dormant + archives its thread (thread mapping retained — next `dclaude` in same cwd reattaches). |
-| Claude session ended normally + resumed (`claude --resume`) | Same cwd → same `session_id` → daemon reuses existing thread. Archive auto-clears on first outbound send. |
+| Claude session crashes | Heartbeat stops. After 90s daemon marks session dormant + archives its thread (thread mapping retained; the next `dclaude` in the same cwd takes the thread over, even before the 90s if the pid is gone). |
+| Claude session ended normally + resumed (`claude --resume`) | Same cwd → new `session_id` takes over the cwd's thread and unarchives it. |
 | devbox reboots | systemd starts daemon. Sessions need manual restart in tmux. Mutagen reconnects. doitd comes back with its unit. |
 | Mutagen network drop | Reconnects automatically. Edits queued. No data loss unless both sides edited the same file meanwhile (next row). |
 | Both sides edit same file | two-way-resolved keeps the laptop's (alpha) copy whatever the mtimes; the devbox edit is overwritten. Avoid simultaneous editing in same file from both hosts, and edits on both while Twingate is down. |

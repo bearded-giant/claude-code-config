@@ -78,6 +78,7 @@ class Registry {
     const now = Date.now()
     const existing = this.bySession.get(s.sessionId)
     if (existing) {
+      if (existing.threadId !== s.threadId) this.byThread.delete(existing.threadId)
       existing.label = s.label
       existing.cwd = s.cwd
       existing.pid = s.pid
@@ -104,7 +105,7 @@ class Registry {
   }
 
   // Soft unregister: claude session-mcp shut down, but keep entry + thread mapping
-  // so a future register with same sessionId reuses the thread.
+  // so a future register with the same sessionId or cwd reuses the thread.
   markDormant(sessionId: string): Session | null {
     const e = this.bySession.get(sessionId)
     if (!e) return null
@@ -118,7 +119,7 @@ class Registry {
     return entryToSession(e)
   }
 
-  // Hard delete: drop from registry entirely. Caller archives thread.
+  // Hard delete: drop from registry entirely. Caller deletes or reuses the thread.
   delete(sessionId: string): Session | null {
     const e = this.bySession.get(sessionId)
     if (!e) return null
@@ -201,12 +202,18 @@ class Registry {
     return stale
   }
 
-  // a dormant thread is archived already, so only the entry goes; a later resume gets a new thread
   pruneDormant(now = Date.now(), maxAge = DORMANT_PRUNE_MS): Session[] {
     const cutoff = now - maxAge
     const old = [...this.bySession.values()].filter(e => e.state === 'dormant' && e.lastHeartbeat <= cutoff)
     return old.map(e => this.delete(e.sessionId)).filter((s): s is Session => s !== null)
   }
+}
+
+// one thread per cwd: a new session inherits the newest entry there whose session is gone; a live one forces a second thread
+export function planThread(sessions: Session[], cwd: string, alive: (pid: number) => boolean): { inherit: Session | null; retire: Session[]; concurrent: boolean } {
+  const here = sessions.filter(s => s.cwd === cwd)
+  const idle = here.filter(s => s.state === 'dormant' || !alive(s.pid)).sort((a, b) => b.lastHeartbeat - a.lastHeartbeat)
+  return { inherit: idle[0] ?? null, retire: idle.slice(1), concurrent: idle.length < here.length }
 }
 
 function entryToSession(e: Entry | PersistedEntry): Session {

@@ -40,7 +40,7 @@ The server registers with the daemon, and so opens a thread, only when the claud
 
 ## Lifecycle
 
-1. On boot → `POST /sessions` to daemon. Daemon creates Discord thread.
+1. On boot → `POST /sessions` to daemon. Daemon hands back the thread for the session's directory, creating one when none exists.
 2. Opens SSE on `/sessions/:id/inbox`. Reconnects on drop with exponential backoff.
 3. Heartbeat every 30s.
 4. On stdin close / SIGTERM → `DELETE /sessions/:id`. Daemon archives thread.

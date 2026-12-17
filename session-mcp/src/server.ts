@@ -29,9 +29,9 @@ if (!DAEMON_TOKEN) {
 }
 
 const CWD = process.cwd()
-// Fresh session id per lift — same cwd lifted twice gets two distinct
-// Discord threads. cwd-hash prefix kept for grep/debug; random suffix
-// guarantees uniqueness across re-lifts.
+// Fresh session id per lift; the daemon hands it the cwd's existing thread
+// unless another live session in that cwd holds it. cwd-hash prefix kept for
+// grep/debug; random suffix guarantees uniqueness across re-lifts.
 //   CLAUDE_SESSION_ID=<id>         resume a specific past session (reattach thread)
 //   CLAUDE_SESSION_STABLE=1        legacy deterministic id (cwd-<sha1[:16]>)
 const CWD_HASH = createHash('sha1').update(CWD).digest('hex').slice(0, 8)

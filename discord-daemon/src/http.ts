@@ -1,12 +1,13 @@
 import { z } from 'zod'
 import { DAEMON_TOKEN, BIND_HOST, BIND_PORT, MOCK_DISCORD } from './config.ts'
-import { registry } from './registry.ts'
+import { planThread, registry } from './registry.ts'
 import { pickSession } from './control.ts'
 import { formatMirror } from './mirror.ts'
 import { restartSessions, sessionForPane } from './restart.ts'
 import { formatAsk, registerAsk } from './ask.ts'
 import { metrics } from './metrics.ts'
 import type { DiscordBot } from './discord.ts'
+import type { Session } from './types.ts'
 
 const RegisterBody = z.object({
   session_id: z.string().min(1).max(128),
@@ -198,29 +199,41 @@ async function registerSession(req: Request, bot: DiscordBot): Promise<Response>
     return json({ error: `bad body: ${(err as Error).message}` }, 400)
   }
 
-  const existing = registry.get(body.session_id)
-  let threadId: string
-  if (existing) {
-    threadId = existing.threadId
-  } else {
-    const created = await bot.createSessionThread(body.label, body.cwd)
-    threadId = created.threadId
-  }
-
-  const sess = registry.register({
-    sessionId: body.session_id,
-    label: body.label,
-    cwd: body.cwd,
-    pid: body.pid,
-    threadId,
-  })
+  const sess = await claimThread({ sessionId: body.session_id, label: body.label, cwd: body.cwd, pid: body.pid }, bot)
   return json({ session: sess })
 }
 
+type ThreadOps = Pick<DiscordBot, 'createSessionThread' | 'reopenSessionThread' | 'deleteSessionThread'>
+
+// registry writes happen before the first await, so a second register in the same cwd sees this one
+export async function claimThread(s: Omit<Session, 'threadId' | 'registeredAt' | 'lastHeartbeat' | 'state'>, bot: ThreadOps, alive = pidAlive): Promise<Session> {
+  const own = registry.get(s.sessionId)
+  const plan = own ? null : planThread(registry.list(), s.cwd, alive)
+  const inherited = own ?? plan?.inherit ?? null
+  for (const old of [plan?.inherit, ...(plan?.retire ?? [])]) if (old) registry.delete(old.sessionId)
+  let sess = inherited ? registry.register({ ...s, threadId: inherited.threadId }) : null
+  if (!inherited || !(await bot.reopenSessionThread(inherited.threadId, s.label, !own))) {
+    const { threadId } = await bot.createSessionThread(s.label, s.cwd, plan?.concurrent ?? false)
+    sess = registry.register({ ...s, threadId })
+  }
+  for (const old of plan?.retire ?? []) await bot.deleteSessionThread(old.threadId, 'superseded by a newer session in the same directory')
+  return sess!
+}
+
+// sessions register over loopback, so their pids live on this host
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
 // Session-mcp shutting down → soft unregister. Keep thread mapping so a future
-// register with same sessionId (explicit CLAUDE_SESSION_ID resume, or legacy
-// stable-per-cwd mode) reattaches to the same Discord thread. Archive the
-// thread; Discord auto-unarchives on next send.
+// register with the same sessionId (CLAUDE_SESSION_ID) or the same cwd
+// reattaches to the same Discord thread. Archive the thread; the next
+// register in that cwd unarchives it.
 async function deleteSession(sessionId: string, bot: DiscordBot): Promise<Response> {
   const dormant = registry.markDormant(sessionId)
   if (!dormant) return json({ error: 'no such session' }, 404)

@@ -159,6 +159,17 @@ SESSIONS=$(curl_json GET /sessions)
 assert_eq "$(echo "$SESSIONS" | jq '.sessions | length')" "1" "session retained after soft unregister"
 assert_eq "$(echo "$SESSIONS" | jq -r ".sessions[] | select(.sessionId==\"$SID\") | .state")" "dormant" "session marked dormant"
 
+echo "==> a new session in the same cwd takes over the dormant entry's thread"
+REG2=$(curl_json POST /sessions "{\"session_id\":\"$SID-b\",\"label\":\"smoke\",\"cwd\":\"/tmp\",\"pid\":$$}")
+assert_eq "$(echo "$REG2" | jq -r .session.threadId)" "$THREAD" "same cwd reuses the thread"
+assert_eq "$(curl_json GET /sessions | jq -r '[.sessions[].sessionId] | join(",")')" "$SID-b" "dormant entry replaced"
+
+echo "==> a second live session in the same cwd gets its own thread"
+REG3=$(curl_json POST /sessions "{\"session_id\":\"$SID-c\",\"label\":\"smoke\",\"cwd\":\"/tmp\",\"pid\":$$}")
+THREAD3=$(echo "$REG3" | jq -r .session.threadId)
+[ -n "$THREAD3" ] && [ "$THREAD3" != "$THREAD" ] && pass "concurrent session → thread=$THREAD3" || fail "concurrent session reused $THREAD"
+assert_eq "$(curl_json GET /sessions | jq '.sessions | length')" "2" "both live sessions listed"
+
 # Optional: check daemon log shows mock thread create+archive
 grep -q "createSessionThread" "$TMP/daemon.log" && pass "daemon logged thread create" || fail "missing create log"
 grep -q "archiveSessionThread" "$TMP/daemon.log" && pass "daemon logged thread archive" || fail "missing archive log"

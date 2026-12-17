@@ -3,6 +3,7 @@ import {
   GatewayIntentBits,
   Partials,
   ChannelType,
+  MessageType,
   ButtonBuilder,
   ButtonStyle,
   ActionRowBuilder,
@@ -22,7 +23,7 @@ import { currentMenu, menuAction, MENU_KEYS, parseThreadCommand, runThreadComman
 import { menuComponents, parseMenuId } from './menu-ui.ts'
 import { readAccess, saveAccess, pruneExpired, drainApprovals } from './access.ts'
 import { registry } from './registry.ts'
-import { handleControlDM } from './control.ts'
+import { handleControlDM, type ChannelMessage, type ChannelThread } from './control.ts'
 import { alert } from './alerts.ts'
 import { metrics } from './metrics.ts'
 import { randomBytes } from 'crypto'
@@ -45,6 +46,7 @@ export class DiscordBot {
   private recentSentIds = new Set<string>()
   // Permission requests pending button click. Keyed by request_id.
   private pendingPermissions = new Map<string, PendingPermission>()
+  private noticeDeleteWarned = false
 
   constructor() {
     this.client = new Client({
@@ -63,6 +65,10 @@ export class DiscordBot {
     })
 
     this.client.on('messageCreate', msg => {
+      if (msg.type === MessageType.ThreadCreated) {
+        void this.dropThreadNotice(msg)
+        return
+      }
       if (msg.author.bot) return
       metrics.incr('messages_received')
       this.handleInbound(msg).catch(e => {
@@ -122,15 +128,15 @@ export class DiscordBot {
 
   // === Outbound ===
 
-  async createSessionThread(label: string, cwd: string): Promise<{ threadId: string }> {
+  async createSessionThread(label: string, cwd: string, second = false): Promise<{ threadId: string }> {
     if (MOCK_DISCORD) {
       const threadId = `mock-${label.replace(/[^a-zA-Z0-9]/g, '-')}-${shortId()}`
-      process.stderr.write(`daemon[mock]: createSessionThread(${label}, ${cwd}) → ${threadId}\n`)
+      process.stderr.write(`daemon[mock]: createSessionThread(${label}, ${cwd}, second=${second}) → ${threadId}\n`)
       return { threadId }
     }
     const parent = await this.fetchSessionsChannel()
     const safe = label.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80) || 'session'
-    const name = `${safe}-${shortId()}`
+    const name = second ? `${safe}-${shortId()}` : safe
     const thread = await parent.threads.create({
       name,
       autoArchiveDuration: 1440, // 24h idle archive
@@ -153,6 +159,82 @@ export class DiscordBot {
     try {
       await ch.setArchived(true, 'session ended')
     } catch {}
+  }
+
+  // false when the thread is gone, so the caller creates a new one
+  async reopenSessionThread(threadId: string, label: string, announce: boolean): Promise<boolean> {
+    if (MOCK_DISCORD) {
+      process.stderr.write(`daemon[mock]: reopenSessionThread(${threadId}, ${label}, announce=${announce})\n`)
+      return true
+    }
+    let ch
+    try {
+      ch = await this.client.channels.fetch(threadId)
+    } catch (err) {
+      if ((err as { code?: number }).code === 10003) return false
+      // a transient error keeps the thread; the first send unarchives it
+      process.stderr.write(`daemon: reopen thread ${threadId} failed: ${err}\n`)
+      return true
+    }
+    if (!ch || !ch.isThread()) return false
+    if (ch.archived) await ch.setArchived(false, 'session online').catch(() => {})
+    if (announce) await ch.send(`session **${label}** online`).catch(() => {})
+    return true
+  }
+
+  // true once the thread is gone, including when it already was
+  async deleteSessionThread(threadId: string, reason: string): Promise<boolean> {
+    if (MOCK_DISCORD) {
+      process.stderr.write(`daemon[mock]: deleteSessionThread(${threadId}, ${reason})\n`)
+      return true
+    }
+    try {
+      const ch = await this.client.channels.fetch(threadId)
+      if (ch?.isThread() && ch.parentId === SESSIONS_CHANNEL_ID) await ch.delete(reason)
+      return true
+    } catch (err) {
+      if ((err as { code?: number }).code === 10003) return true
+      process.stderr.write(`daemon: delete thread ${threadId} failed: ${err}\n`)
+      return false
+    }
+  }
+
+  async deleteSessionsMessage(messageId: string): Promise<boolean> {
+    if (MOCK_DISCORD) return true
+    try {
+      await (await this.fetchSessionsChannel()).messages.delete(messageId)
+      return true
+    } catch (err) {
+      if ((err as { code?: number }).code === 10008) return true
+      process.stderr.write(`daemon: delete message ${messageId} failed: ${err}\n`)
+      return false
+    }
+  }
+
+  async scanSessionsChannel(): Promise<{ botId: string; threads: ChannelThread[]; messages: ChannelMessage[] }> {
+    if (MOCK_DISCORD) return { botId: 'mock', threads: [], messages: [] }
+    const parent = await this.fetchSessionsChannel()
+    const found = new Map<string, ThreadChannel>((await parent.threads.fetchActive()).threads)
+    let before: ThreadChannel | undefined
+    for (;;) {
+      const page = await parent.threads.fetchArchived({ type: 'public', limit: 100, ...(before ? { before } : {}) })
+      for (const [id, t] of page.threads) found.set(id, t)
+      before = page.threads.last()
+      if (!page.hasMore || !before) break
+    }
+    const messages: ChannelMessage[] = []
+    let cursor: string | undefined
+    for (;;) {
+      const batch = await parent.messages.fetch({ limit: 100, ...(cursor ? { before: cursor } : {}) })
+      for (const m of batch.values()) messages.push({ id: m.id, type: m.type, authorId: m.author.id })
+      cursor = batch.last()?.id
+      if (batch.size < 100 || !cursor) break
+    }
+    return {
+      botId: this.client.user?.id ?? '',
+      threads: [...found.values()].map(t => ({ id: t.id, ownerId: t.ownerId })),
+      messages,
+    }
   }
 
   async sendToThread(threadId: string, text: string, opts: { files?: string[]; replyTo?: string } = {}): Promise<{ ids: string[] }> {
@@ -370,6 +452,18 @@ export class DiscordBot {
     await interaction.deferUpdate().catch(() => {})
     const content = await menuAction(id.sessionId, action)
     await interaction.editReply({ content, components: menuComponents(currentMenu(id.sessionId), id.sessionId) }).catch(() => {})
+  }
+
+  // the "<bot> started a thread" line the sessions channel gets for every thread the daemon opens
+  private async dropThreadNotice(msg: Message): Promise<void> {
+    if (msg.channelId !== SESSIONS_CHANNEL_ID || msg.author.id !== this.client.user?.id) return
+    try {
+      await msg.delete()
+    } catch (err) {
+      if (this.noticeDeleteWarned) return
+      this.noticeDeleteWarned = true
+      process.stderr.write(`daemon: cannot delete thread notices in the sessions channel (${err}); grant the bot Manage Messages there\n`)
+    }
   }
 
   private sessionLabel(sessionId: string): string {

@@ -44,6 +44,7 @@ const sweepTimer = setInterval(async () => {
   }
   for (const s of registry.pruneDormant()) {
     process.stderr.write(`daemon: pruned dormant session: ${s.label} (${s.sessionId})\n`)
+    await bot.deleteSessionThread(s.threadId, 'dormant past DORMANT_PRUNE_DAYS')
   }
 }, HEARTBEAT_SWEEP_MS)
 

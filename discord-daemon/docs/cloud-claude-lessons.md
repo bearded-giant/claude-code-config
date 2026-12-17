@@ -47,7 +47,7 @@ The daemon does **not** archive threads on `SIGTERM`. Reason: systemd default is
 
 If you want a true teardown (e.g. retiring the VPS), set `DAEMON_ARCHIVE_ON_EXIT=1` before stopping the service. The shutdown handler will iterate the registry and archive each thread with reason `daemon SIGTERM`.
 
-Stale entries — sessions whose claude died but heartbeat lapsed — get **marked dormant** by the periodic sweep (default 15s loop, 90s stale cutoff), not evicted. The thread is archived (Discord auto-unarchives on next send) but the `sessionId → threadId` mapping in the registry is preserved so a `CLAUDE_SESSION_ID=<old-id> dclaude` reattaches to that thread. (Plain `dclaude` re-lift mints a fresh id + fresh thread — see [Fresh thread per lift](devbox.md).) Hard delete only via `kill <label>` DM command.
+Stale entries — sessions whose claude died but heartbeat lapsed — get **marked dormant** by the periodic sweep (default 15s loop, 90s stale cutoff), not evicted. The thread is archived (Discord auto-unarchives on next send) but the `sessionId → threadId` mapping in the registry is preserved so the next `dclaude` in the same directory takes that thread over, and `CLAUDE_SESSION_ID=<old-id> dclaude` reattaches to it by id. Hard delete, thread included, via the `kill <label>` and `prune` DM commands and the `DORMANT_PRUNE_DAYS` cleanup.
 
 ## 2026-05-23 — Permission relay scope
 

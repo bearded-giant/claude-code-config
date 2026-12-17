@@ -1,6 +1,7 @@
 import { spawnSync } from 'child_process'
 import { existsSync, mkdirSync, readdirSync, statSync } from 'fs'
 import { basename, dirname, join, resolve } from 'path'
+import { MessageType } from 'discord.js'
 import { HOME_ROOT } from './config.ts'
 import { registry } from './registry.ts'
 import { RESTART_USAGE, restartSessions } from './restart.ts'
@@ -11,6 +12,7 @@ const PROJECTS_ROOT = join(HOME_ROOT, 'dev')
 const DEFAULT_SANDBOX = join(HOME_ROOT, 'sandbox')
 const PATH_OK = /^[A-Za-z0-9._/-]+$/
 const PROJECTS_DEPTH = 3
+const TIDY_SHOWN = 30
 const START_FLAGS: Record<string, readonly string[]> = {
   acct: ['team', 'ent'],
   effort: ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -31,7 +33,7 @@ export async function handleControlDM(input: string, userId: string, bot: Discor
     case 'list':
     case 'ls':
     case 'sessions':
-      return formatList()
+      return formatList(registry.list(), gitBranch)
     case 'status': {
       const label = parts[1]
       if (!label) return 'usage: `status <label|id>`'
@@ -42,17 +44,21 @@ export async function handleControlDM(input: string, userId: string, bot: Discor
     case 'prune': {
       const gone = registry.pruneDormant(Date.now(), 0)
       if (!gone.length) return 'no dormant sessions'
-      return `removed ${gone.length} dormant: ${gone.map(s => `\`${s.label}\` ${s.sessionId.slice(-8)}`).join(', ')}`
+      let failed = 0
+      for (const s of gone) if (!(await bot.deleteSessionThread(s.threadId, 'pruned via DM'))) failed++
+      return `removed ${gone.length} dormant + their threads: ${gone.map(s => `\`${s.label}\` ${shortId(s.sessionId)}`).join(', ')}${failedNote(failed)}`
     }
     case 'kill': {
       const label = parts[1]
-      if (!label) return 'usage: `kill <label|id>` — hard-removes session from registry (drops thread mapping; future register creates a new thread).'
+      if (!label) return 'usage: `kill <label|id>` — hard-removes the session from the registry and deletes its thread.'
       const s = resolveSession(label)
       if (typeof s === 'string') return s
       registry.delete(s.sessionId)
-      try { await bot.archiveSessionThread(s.threadId, `killed via DM`) } catch {}
-      return `deleted \`${s.label}\` (${s.sessionId}) + archived thread`
+      const ok = await bot.deleteSessionThread(s.threadId, 'killed via DM')
+      return `deleted \`${s.label}\` (${s.sessionId}) + its thread${failedNote(ok ? 0 : 1)}`
     }
+    case 'tidy':
+      return tidy(bot, parts.includes('--yes'))
     case 'send': {
       const label = parts[1]
       const text = input.match(/^\S+\s+\S+\s+([\s\S]+)$/)?.[1] ?? ''
@@ -119,12 +125,13 @@ function resolveSession(key: string): Sess | string {
 function helpText(): string {
   return [
     '**daemon commands:**',
-    '`list` — show active sessions',
+    '`list` — every session as a thread link, with state, git branch and uptime; a short id shows when two share a label',
     '`status <label|id>` — details for one session; a label shared by several sessions needs the id from `list`',
     '`send <label> <text>` — message a session; the text also shows in its thread',
     '`tail <label> [n]` — last N inbox events',
-    '`kill <label|id>` — unregister + archive thread',
-    '`prune` — drop every dormant session (their threads are archived already)',
+    '`kill <label|id>` — unregister + delete its thread',
+    '`prune` — drop every dormant session and delete their threads',
+    '`tidy [--yes]` — list threads in the sessions channel no session owns, plus leftover "started a thread" notices; `--yes` deletes them',
     `\`projects\` — repos and worktrees under \`${relFromRoot(PROJECTS_ROOT)}\``,
     `\`start [relpath] [--acct team|ent] [--effort ${START_FLAGS.effort!.join('|')}] [--model ${START_FLAGS.model!.join('|')}]\` — spawn a dclaude session in \`${HOME_ROOT}/<relpath>\` (mkdir -p if missing; no relpath: \`${relFromRoot(DEFAULT_SANDBOX)}\`)`,
     RESTART_USAGE,
@@ -240,16 +247,67 @@ function relFromRoot(p: string): string {
   return p.startsWith(h) ? p.slice(h.length) : p
 }
 
-function formatList(): string {
-  const sessions = registry.list()
+export function formatList(sessions: Sess[], branchOf: (cwd: string) => string, now = Date.now()): string {
   if (sessions.length === 0) return 'no sessions'
+  const perLabel = new Map<string, number>()
+  for (const s of sessions) perLabel.set(s.label, (perLabel.get(s.label) ?? 0) + 1)
   const rows = sessions.map(s => {
-    const age = humanAge(Date.now() - s.registeredAt)
-    const heartbeatAge = humanAge(Date.now() - s.lastHeartbeat)
-    const tag = s.state === 'dormant' ? ' _(dormant)_' : ''
-    return `• \`${s.label}\`${tag} \`${shortId(s.sessionId)}\` — \`${s.cwd}\` — up ${age}, hb ${heartbeatAge} ago`
+    const branch = branchOf(s.cwd)
+    return [
+      `• <#${s.threadId}>`,
+      s.state,
+      ...(perLabel.get(s.label)! > 1 ? [`\`${shortId(s.sessionId)}\``] : []),
+      ...(branch ? [`\`${branch}\``] : []),
+      `up ${humanAge(now - s.registeredAt)}, hb ${humanAge(now - s.lastHeartbeat)} ago`,
+    ].join(' · ')
   })
   return `**${sessions.length} session(s):**\n${rows.join('\n')}`
+}
+
+function gitBranch(cwd: string): string {
+  const r = spawnSync('git', ['-C', cwd, 'branch', '--show-current'], { encoding: 'utf8', timeout: 3_000 })
+  return r.status === 0 ? r.stdout.trim() : ''
+}
+
+export type ChannelThread = { id: string; ownerId: string | null }
+export type ChannelMessage = { id: string; type: number; authorId: string }
+
+// only what the bot made: threads it opened that no entry points at, and its own "started a thread" notices
+export function tidyPlan(threads: ChannelThread[], messages: ChannelMessage[], sessions: Sess[], botId: string): { threads: ChannelThread[]; notices: ChannelMessage[] } {
+  const owned = new Set(sessions.map(s => s.threadId))
+  return {
+    threads: threads.filter(t => t.ownerId === botId && !owned.has(t.id)),
+    notices: messages.filter(m => m.type === MessageType.ThreadCreated && m.authorId === botId),
+  }
+}
+
+async function tidy(bot: DiscordBot, yes: boolean): Promise<string> {
+  let scan: Awaited<ReturnType<DiscordBot['scanSessionsChannel']>>
+  try { scan = await bot.scanSessionsChannel() } catch (err) { return `tidy failed: ${(err as Error).message}` }
+  const plan = tidyPlan(scan.threads, scan.messages, registry.list(), scan.botId)
+  if (!plan.threads.length && !plan.notices.length) return 'nothing to tidy'
+  if (!yes) {
+    const shown = plan.threads.slice(0, TIDY_SHOWN).map(t => `• <#${t.id}>`)
+    const more = plan.threads.length > TIDY_SHOWN ? [`… and ${plan.threads.length - TIDY_SHOWN} more`] : []
+    return [
+      `**tidy would delete ${plan.threads.length} thread(s) no session owns and ${plan.notices.length} "started a thread" notice(s):**`,
+      ...shown,
+      ...more,
+      '',
+      '`tidy --yes` deletes them',
+    ].join('\n')
+  }
+  // a session may have claimed a thread since the scan
+  const doomed = plan.threads.filter(t => !registry.getByThread(t.id))
+  let threads = 0
+  let notices = 0
+  for (const t of doomed) if (await bot.deleteSessionThread(t.id, 'tidy via DM')) threads++
+  for (const m of plan.notices) if (await bot.deleteSessionsMessage(m.id)) notices++
+  return `deleted ${threads} thread(s) and ${notices} notice(s)${failedNote(doomed.length + plan.notices.length - threads - notices)}`
+}
+
+function failedNote(failed: number): string {
+  return failed ? ` (${failed} could not be deleted; the daemon log has the Discord error)` : ''
 }
 
 function formatSession(s: ReturnType<typeof registry.list>[number]): string {
