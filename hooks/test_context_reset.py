@@ -90,7 +90,7 @@ def reset(**opts):
     sent.clear()
     spawned.clear()
     notes.clear()
-    for f in Path(os.environ["CONTEXT_RESET_STATE"]).glob("*.json"):
+    for f in Path(mod.STATE).glob("*.json"):
         f.unlink()
 
 
@@ -313,7 +313,7 @@ def test_reset_exits_and_relaunches_with_bypass():
         "cd '/w/lane dir' && clcoe --permission-mode bypassPermissions"
     )
     assert sent[3] == "Enter"
-    prompt_file = Path(os.environ["CONTEXT_RESET_STATE"]) / "s1.prompt"
+    prompt_file = Path(mod.STATE) / "s1.prompt"
     assert prompt_file.read_text(encoding="utf-8") == "Resume lane X."
     assert mod.load_state("s1")["launched"] == "clcoe"
 
