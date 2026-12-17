@@ -19,26 +19,57 @@ REASON = (
     "work created or found (follow-ups, review findings, deferred pieces), then stop. "
     "tasks.md is the record this lane is tracked by. `TASKS_MD_GATE=off` bypasses."
 )
+MERGED = (
+    "The open line `{line}` in {path} names {ref}, which merged{when}. Close it "
+    "(check the box, keep the mr tag), or add a sub-bullet saying why it stays open "
+    "(more PRs to come). `TASKS_MD_GATE=off` bypasses."
+)
+STATE = Path(
+    os.environ.get("TASKS_GATE_STATE")
+    or Path.home() / ".local" / "state" / "claude-overwatch" / "tasks_gate.json"
+)
 
 
-def sessions():
+def run(*args, timeout=8):
     try:
-        return json.loads(CONFIG.read_text(encoding="utf-8")).get("tmux_sessions") or []
-    except (OSError, ValueError):
-        return []
-
-
-def option(session):
-    try:
-        return subprocess.run(
-            ["tmux", "show-option", "-qv", "-t", session, "@overwatch"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        ).stdout.strip()
+        r = subprocess.run(
+            list(args), capture_output=True, text=True, timeout=timeout, check=False
+        )
     except (OSError, subprocess.SubprocessError):
         return ""
+    return r.stdout if r.returncode == 0 else ""
+
+
+def in_scope(session):
+    try:
+        listed = (
+            json.loads(CONFIG.read_text(encoding="utf-8")).get("tmux_sessions") or []
+        )
+    except (OSError, ValueError):
+        listed = []
+    if session in listed:
+        return True
+    return (
+        run("tmux", "show-option", "-qv", "-t", session, "@overwatch").strip() == "on"
+    )
+
+
+def remote_slug(root):
+    url = run("git", "-C", root, "remote", "get-url", "origin").strip()
+    m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?$", url)
+    return m.group(1) if m else ""
+
+
+def load():
+    try:
+        return json.loads(STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save(st):
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(st), encoding="utf-8")
 
 
 def prime():
@@ -99,6 +130,47 @@ def turn(transcript):
     return start, shipped
 
 
+def merged(items, path, slug):
+    repo = slug.split("/")[-1].lower()
+    st = load()
+    for item in items:
+        m = re.fullmatch(r"([\w.-]+)#(\d+)", item["mr"])
+        if item["done"] or not m or m.group(1).lower() != repo:
+            continue
+        key = f"{path}:{item['handle']}:{slug}#{m.group(2)}"
+        if key in st:
+            continue
+        # the Stop dispatch times out at 10s, so one gh call per stop at most
+        view = run(
+            "gh",
+            "pr",
+            "view",
+            m.group(2),
+            "-R",
+            slug,
+            "--json",
+            "state,mergedAt",
+            timeout=4,
+        )
+        try:
+            pr = json.loads(view)
+        except ValueError:
+            return None
+        if not isinstance(pr, dict) or pr.get("state") != "MERGED":
+            return None
+        st[key] = pr.get("mergedAt") or True
+        save(st)
+        when = f" at {pr['mergedAt']}" if pr.get("mergedAt") else ""
+        return MERGED.format(
+            line=item["raw"], path=path, ref=f"{m.group(1)}#{m.group(2)}", when=when
+        )
+    return None
+
+
+def block(reason):
+    print(json.dumps({"decision": "block", "reason": reason}))
+
+
 def main():
     if os.environ.get("TASKS_MD_GATE") == "off":
         return
@@ -108,38 +180,29 @@ def main():
         data = json.loads(sys.stdin.read() or "{}")
     except ValueError:
         return
-    if data.get("stop_hook_active"):
-        return
     pane = os.environ.get("TMUX_PANE")
-    if not pane:
+    if data.get("stop_hook_active") or not pane:
         return
-    try:
-        sess = subprocess.run(
-            ["tmux", "display", "-p", "-t", pane, "#S"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        ).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
+    if not in_scope(run("tmux", "display", "-p", "-t", pane, "#S").strip()):
         return
-    if sess not in sessions() and option(sess) != "on":
+    cwd = data.get("cwd") or os.getcwd()
+    p = prime()
+    feature, path = p.tasks_file(cwd)
+    if path is None:
         return
     start, shipped = turn(data.get("transcript_path") or "")
-    if start is None or not shipped:
+    if feature and start is not None and shipped and path.stat().st_mtime < start:
+        what = ", ".join(dict.fromkeys(shipped))
+        block(REASON.format(what=what, feature=feature, path=path))
         return
-    feature, path = prime().tasks_file(data.get("cwd") or os.getcwd())
-    if not feature or path.stat().st_mtime >= start:
+    slug = remote_slug(cwd)
+    try:
+        text = path.read_text(encoding="utf-8") if slug else ""
+    except OSError:
         return
-    what = ", ".join(dict.fromkeys(shipped))
-    print(
-        json.dumps(
-            {
-                "decision": "block",
-                "reason": REASON.format(what=what, feature=feature, path=path),
-            }
-        )
-    )
+    reason = merged(p.parse_tasks(text), path, slug) if text else None
+    if reason:
+        block(reason)
 
 
 if __name__ == "__main__":

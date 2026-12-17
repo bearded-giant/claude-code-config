@@ -27,6 +27,8 @@ cfg = TMP / "context_reset.json"
 cfg.write_text(json.dumps({"tmux_sessions": ["slayer"]}))
 mod.CONFIG = cfg
 SESSION = {"name": "slayer", "option": ""}
+GH: dict = {}
+gh_calls: list = []
 real_run = subprocess.run
 
 
@@ -35,6 +37,11 @@ def fake_run(args, **kw):
         return subprocess.CompletedProcess(args, 0, SESSION["name"] + "\n", "")
     if args[:2] == ["tmux", "show-option"]:
         return subprocess.CompletedProcess(args, 0, SESSION["option"] + "\n", "")
+    if args[:3] == ["gh", "pr", "view"]:
+        gh_calls.append(args)
+        assert kw.get("timeout") == 4, kw
+        pr = GH.get(args[3], {"state": "OPEN", "mergedAt": None})
+        return subprocess.CompletedProcess(args, 0, json.dumps(pr), "")
     return real_run(args, **kw)
 
 
@@ -223,6 +230,62 @@ def test_no_feature_on_the_branch_passes():
         )
         is None
     )
+
+
+def pr_repo(lines, origin="git@github.com:org/lane.git", features=None):
+    mod.STATE = TMP / f"gate{time.time_ns()}.json"
+    gh_calls.clear()
+    GH.clear()
+    GH["7"] = {"state": "MERGED", "mergedAt": "2026-12-15T18:00:00Z"}
+    root, tasks = repo()
+    if origin:
+        real_run(
+            ["git", "-C", str(root), "remote", "add", "origin", origin], check=True
+        )
+    if features is not None:
+        feats = root / ".giantmem" / "features" / "features.json"
+        feats.write_text(json.dumps(features))
+        tasks = root / ".giantmem" / "tasks.md"
+    tasks.write_text(lines)
+    return {"cwd": str(root), "transcript_path": transcript([], now_iso(-60))}
+
+
+def test_merged_pr_line_blocks_once_then_the_next_line_is_checked():
+    payload = pr_repo(
+        "- [x] 1.0 old (mr lane#5)\n"
+        "- [ ] 1.1 build (mr other#7)\n"
+        "- [ ] 1.2 gitlab (mr lane!7)\n"
+        "- [ ] 1.3 ship (mr lane#7)\n"
+        "- [ ] 1.4 next (mr lane#8)\n"
+    )
+    out = run_hook(payload)
+    assert out is not None and out["decision"] == "block"
+    assert "`1.3 ship (mr lane#7)`" in out["reason"], out["reason"]
+    assert "lane#7, which merged at 2026-12-15T18:00:00Z" in out["reason"]
+    assert [c[3:6] for c in gh_calls] == [["7", "-R", "org/lane"]]
+    gh_calls.clear()
+    assert run_hook(payload) is None
+    assert [c[3] for c in gh_calls] == ["8"]
+
+
+def test_worktree_file_merged_line_blocks():
+    payload = pr_repo(
+        "- [ ] 1.1 ship (mr lane#7)\n", features={"old": {"status": "complete"}}
+    )
+    out = run_hook(payload)
+    assert out is not None and ".giantmem/tasks.md" in out["reason"], out
+
+
+def test_merged_check_skips_other_sessions_and_non_github_origins():
+    payload = pr_repo("- [ ] 1.1 ship (mr lane#7)\n")
+    SESSION["name"] = "work"
+    try:
+        assert run_hook(payload) is None
+    finally:
+        SESSION["name"] = "slayer"
+    payload = pr_repo("- [ ] 1.1 ship (mr lane#7)\n", origin="git@gitlab.x:g/lane.git")
+    assert run_hook(payload) is None
+    assert not gh_calls
 
 
 def main():
