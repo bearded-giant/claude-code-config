@@ -4,7 +4,7 @@
 # the code first. Expects:
 #   ~/dev/claude-code-config/    (rsynced)
 #   ~/dev/giant-tooling/         (rsynced)
-#   ~/dev/lua/do-it.nvim/        (rsynced, doit MCP)
+#   ~/dev/lua/do-it.nvim/        (rsynced, doit CLI)
 #   ~/.local/bin/giantmem        (cross-built on the laptop, scp'd)
 #
 # Env knobs:
@@ -208,7 +208,7 @@ JSON
 chmod 600 "$HOME/.claude/settings.local.json"
 green "  stowed + settings.local.json"
 
-step "doit MCP deps"
+step "doit deps"
 ( cd "$DOIT_DIR" && npm install --silent --omit=dev >/dev/null 2>&1 ) || dim "  npm install in do-it.nvim failed; node_modules may already be in place"
 green "  $DOIT_DIR"
 
@@ -358,14 +358,6 @@ else
     -e DISCORD_DAEMON_URL=http://127.0.0.1:7777 -e DISCORD_DAEMON_TOKEN="$TOKEN" \
     -- run "$CONFIG_DIR/session-mcp/src/server.ts" >/dev/null
   green "  registered"
-fi
-
-step "claude mcp add doit (user scope)"
-if "$BIN/claude" mcp list 2>/dev/null | grep -q '^doit'; then
-  dim "  already registered"
-else
-  "$BIN/claude" mcp add doit "$HOME/.nvm/versions/node/v24.11.1/bin/node" --scope user "$DOIT_DIR/packages/cli/doit-mcp.js" >/dev/null 2>&1 \
-    && green "  registered doit -> $DOIT_DIR/packages/cli/doit-mcp.js" || dim "  claude mcp add doit failed; run it by hand"
 fi
 
 step "discord-daemon"
