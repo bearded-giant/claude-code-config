@@ -24,6 +24,10 @@ assert mod.push_dir("cd /x/y/sub && pre-commit run; cd ../.. && git add f && git
 assert mod.push_dir("cd /x && cd sub && git push", CWD) == "/x/sub"
 assert mod.push_dir("cd /x && git -C sub push", CWD) == "/x/sub"
 assert mod.push_dir("echo pushing", CWD) is None
+# a shell variable set earlier in the same command names the dir
+assert mod.push_dir("W=/x/wt; cd $W && git commit -m z; git push", CWD) == "/x/wt"
+assert mod.push_dir('W="/x/wt"; git -C "$W" push', CWD) == "/x/wt"
+assert mod.push_dir("W=/x/wt; cd ${W}/sub && git push", CWD) == "/x/wt/sub"
 
 # pushes_branch: only branch pushes count, never tags or deletes
 assert mod.pushes_branch("git push", "feat")

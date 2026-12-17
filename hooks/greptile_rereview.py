@@ -15,19 +15,29 @@ PROTECTED = {"main", "master", "stage", "HEAD"}
 GH_ORGS = {"skio-org", "rechargepayments"}
 PUSH_RE = re.compile(r"\bgit\s+(?:-C\s+(\S+)\s+)?push\b")
 CD_RE = re.compile(r"(?:^|[;&|(]\s*)cd\s+(\S+)")
+ASSIGN_RE = re.compile(r"(?:^|[;&|(\s])([A-Za-z_]\w*)=('[^']*'|\"[^\"]*\"|[^\s;&|]+)")
+VAR_RE = re.compile(r"\$\{?([A-Za-z_]\w*)\}?")
 SUMMARY_SHA_RE = re.compile(r"/commit/([0-9a-f]{7,40})")
 REQUEST_RE = re.compile(r"^@greptile(ai)? review\b")
 REPOS_CSV = Path.home() / ".claude/config/repos.csv"
+
+
+def _expand(text, names):
+    return VAR_RE.sub(lambda v: names.get(v.group(1), os.environ.get(v.group(1), v.group(0))), text)
 
 
 def push_dir(command, cwd):
     m = PUSH_RE.search(command)
     if not m:
         return None
+    head = command[: m.start()]
+    names = {}
+    for name, value in ASSIGN_RE.findall(head):
+        names[name] = _expand(value.strip("'\""), names)
     # each cd resolves against the directory the previous one left: `cd sub && ...; cd ../..`
     d = cwd
-    for target in [*CD_RE.findall(command[: m.start()]), *([m.group(1)] if m.group(1) else [])]:
-        p = Path(target.strip("'\"")).expanduser()
+    for target in [*CD_RE.findall(head), *([m.group(1)] if m.group(1) else [])]:
+        p = Path(_expand(target.strip("'\""), names)).expanduser()
         d = os.path.normpath(p if p.is_absolute() else Path(d) / p)
     return d
 
