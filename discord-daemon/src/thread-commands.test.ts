@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { authHint, callbackPort, countSignIns, extractUrls, signInFailed, formatScreen, formatUsage, menuKey, menuRefusal, parseMenu, parseThreadCommand, pickItem, runThreadCommand } from './thread-commands.ts'
+import { authHint, callbackPort, configuredServers, countSignIns, extractUrls, signInFailed, formatScreen, formatUsage, menuKey, menuRefusal, parseMenu, parseThreadCommand, pickItem, runThreadCommand } from './thread-commands.ts'
 
 describe('parseThreadCommand', () => {
   test('slash command with args becomes one line', () => {
@@ -316,5 +316,13 @@ describe('mcp sign-in helpers', () => {
   test('signInFailed spots a failed authentication line', () => {
     expect(signInFailed('  ⎿  Authentication failed: invalid_grant')).toBe(true)
     expect(signInFailed('  ⎿  Signed in and connected to x.')).toBe(false)
+  })
+})
+
+describe('configuredServers', () => {
+  test('user and project servers, deduped; bad json is empty', () => {
+    const raw = JSON.stringify({ mcpServers: { 'slayer-staff': {}, doit: {} }, projects: { '/a': { mcpServers: { vercel: {}, doit: {} } }, '/b': {} } })
+    expect(configuredServers(raw).sort()).toEqual(['doit', 'slayer-staff', 'vercel'])
+    expect(configuredServers('not json')).toEqual([])
   })
 })

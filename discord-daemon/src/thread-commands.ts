@@ -1,6 +1,6 @@
 import { spawnSync } from 'child_process'
 import { readFileSync } from 'fs'
-import { tmpdir } from 'os'
+import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { paneForSession, restartSessions } from './restart.ts'
 
@@ -454,6 +454,23 @@ async function openMcpList(pane: string): Promise<string> {
   return '/mcp did not open its server list'
 }
 
+function readClaudeJson(): string {
+  try {
+    return readFileSync(join(homedir(), '.claude.json'), 'utf8')
+  } catch {
+    return '{}'
+  }
+}
+
+export function configuredServers(raw: string): string[] {
+  try {
+    const cj = JSON.parse(raw) as { mcpServers?: Record<string, unknown>; projects?: Record<string, { mcpServers?: Record<string, unknown> }> }
+    return [...new Set([...Object.keys(cj.mcpServers ?? {}), ...Object.values(cj.projects ?? {}).flatMap(p => Object.keys(p.mcpServers ?? {}))])]
+  } catch {
+    return []
+  }
+}
+
 export type McpAuthStart = { url?: string; port?: string; server?: string; baseline: number; error?: string; screen: string }
 
 export async function startMcpAuth(pane: string, query: string): Promise<McpAuthStart> {
@@ -463,7 +480,10 @@ export async function startMcpAuth(pane: string, query: string): Promise<McpAuth
   if (opened) return fail(opened)
   const list = readMenu(pane)!
   const r = pickItem(list.menu.items.map(i => i.label), query)
-  if (typeof r === 'string') return fail(r)
+  if (typeof r === 'string') {
+    const configured = configuredServers(readClaudeJson()).find(n => n.toLowerCase().includes(query.toLowerCase()))
+    return fail(configured ? `${configured} is configured on the box but this session started before it was added; restart the session (\`!restart\` in its thread) and run this again` : r)
+  }
   const target = list.menu.items[r]!
   const server = target.label.split(/\s{2,}/)[0]!.replace(/^[^\p{L}\p{N}]+/u, '')
   const toServer = await stepTo(pane, menuKey(target.label), target.line > list.menu.pointer)
