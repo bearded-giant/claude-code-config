@@ -16,12 +16,7 @@ STATE = Path(
     or Path.home() / ".local" / "state" / "claude-overwatch"
 )
 START, END = "<!-- lane-tasks:start -->", "<!-- lane-tasks:end -->"
-BOX = re.compile(r"^(\s*)- \[([ xX])\] (.*)$")
-ITEM = re.compile(r"^\[([ ~])\] (.*?)\s*\[id:([^\]]+)\]\s*$")
-TAG = re.compile(r"\s*\[(wt|feat):([^\]]*)\]")
-LIST_TTL = 60
 FACTS_TTL = 60
-_lists_cache: dict = {}
 _facts_cache: dict = {}
 _tag_cache: dict = {}
 SHOW_OPEN = 6
@@ -66,45 +61,18 @@ def panes(session):
     return rows
 
 
-def feature_of(path):
-    rc, root = run("git", "-C", path, "rev-parse", "--show-toplevel")
-    if rc:
-        return None
-    try:
-        feats = json.loads(
-            (Path(root) / ".giantmem" / "features" / "features.json").read_text(
-                encoding="utf-8"
-            )
-        )
-    except (OSError, ValueError):
-        return None
-    _, branch = run("git", "-C", path, "rev-parse", "--abbrev-ref", "HEAD")
-    live = {
-        k: v
-        for k, v in feats.items()
-        if isinstance(v, dict) and v.get("status") == "in_progress"
+def short(text):
+    return text if len(text) <= 110 else text[:107] + "..."
+
+
+def summarize(p, tasks):
+    items = p.parse_tasks(tasks.read_text(encoding="utf-8"))
+    open_ = [i for i in items if not i["done"]]
+    return {
+        "done": len(items) - len(open_),
+        "open": [short(i["raw"]) for i in open_],
+        "waiting": [short(i["raw"]) for i in open_ if i["me"] or i["decide"]],
     }
-    name = next((k for k, v in live.items() if v.get("branch") == branch), None)
-    if name is None and len(live) == 1:
-        name = next(iter(live))
-    if name is None:
-        return None
-    tasks = Path(root) / ".giantmem" / "features" / name / "tasks.md"
-    return (Path(root).name, name, tasks) if tasks.exists() else None
-
-
-def summarize(tasks):
-    done, open_ = 0, []
-    for line in tasks.read_text(encoding="utf-8").splitlines():
-        m = BOX.match(line)
-        if not m:
-            continue
-        if m.group(2) == " ":
-            text = m.group(3).strip()
-            open_.append(text if len(text) <= 110 else text[:107] + "...")
-        else:
-            done += 1
-    return done, open_
 
 
 def prime():
@@ -119,79 +87,31 @@ def prime():
     return mod
 
 
-def parse_items(text):
-    items = []
-    for line in text.splitlines():
-        m = ITEM.match(line)
-        if not m:
-            continue
-        tags = dict(TAG.findall(m.group(2)))
-        label = TAG.sub("", m.group(2)).strip()
-        items.append(
-            {
-                "active": m.group(1) == "~",
-                "label": label,
-                "wt": tags.get("wt", ""),
-                "feat": tags.get("feat", ""),
-                "claude": "claude:" in label,
-            }
-        )
-    return items
+def resolve(p, path):
+    feature, tasks = p.tasks_file(path)
+    if tasks is None:
+        return None
+    root = tasks.parents[3] if feature else tasks.parents[1]
+    return root, feature or "-", tasks
 
 
-def list_items(name, now=None):
-    now = now or time.time()
-    hit = _lists_cache.get(name)
-    if hit and now - hit[0] < LIST_TTL:
-        return hit[1], hit[2]
-    raw = ""
-    for flt in ("in_progress", "pending"):
-        _, out = run(
-            "doit", "call", "list_todos", json.dumps({"list": name, "filter": flt})
-        )
-        raw += out + "\n"
-    seen, items = set(), []
-    for it in parse_items(raw):
-        key = (it["label"], it["wt"])
-        if key not in seen:
-            seen.add(key)
-            items.append(it)
-    _lists_cache[name] = (now, items, hashlib.sha1(raw.encode()).hexdigest())
-    return items, _lists_cache[name][2]
-
-
-def lists_view(session):
-    view = {"sessions": [], "yours": [], "sig": ""}
+def sessions_view(session):
     p_ = prime()
-    by_root, sigs, lists_seen = {}, [], set()
+    rows, seen = [], {}
     for pane in panes(session):
-        root = p_.git_root(pane["path"])
-        if not root:
+        found = resolve(p_, pane["path"])
+        if not found:
             continue
-        if root not in by_root:
-            found = feature_of(pane["path"])
-            feature = found[1] if found else ""
-            name, wt = p_.list_name(root), p_.worktree_name(root)
-            items, sig = list_items(name)
-            if name not in lists_seen:
-                lists_seen.add(name)
-                sigs.append(sig)
-                view["yours"] += [(name, it) for it in items if not it["claude"]]
-            mine = [
-                it
-                for it in items
-                if it["wt"] == wt or (feature and it["feat"] == feature)
-            ]
-            active = "; ".join(it["label"] for it in mine if it["active"])
-            by_root[root] = {
-                "list": name,
-                "wt": wt,
-                "active": active,
-                "count": len(mine),
+        root, _, tasks = found
+        if tasks not in seen:
+            s = summarize(p_, tasks) if tasks.exists() else {"open": []}
+            seen[tasks] = {
+                "wt": p_.worktree_name(str(root)) or root.name,
+                "next": s["open"][0] if s["open"] else "",
+                "count": len(s["open"]),
             }
-        view["sessions"].append({**pane, **by_root[root]})
-    view["sig"] = "".join(sigs)
-    return view
+        rows.append({**pane, **seen[tasks]})
+    return {"sessions": rows}
 
 
 def local_time(iso):
@@ -313,26 +233,29 @@ def facts(cfg, session_panes, now=None):
 
 
 def lanes(session):
+    p_ = prime()
     seen, rows = set(), []
     for p in panes(session):
-        found = feature_of(p["path"])
-        if not found or found[2] in seen:
+        found = resolve(p_, p["path"])
+        if not found or found[2] in seen or not found[2].exists():
             continue
-        seen.add(found[2])
-        worktree, feature, tasks = found
-        done, open_ = summarize(tasks)
+        root, feature, tasks = found
+        seen.add(tasks)
         rows.append(
             {
                 "window": p["window"],
-                "worktree": worktree,
+                "worktree": root.name,
                 "feature": feature,
                 "tasks": tasks,
                 "mtime": tasks.stat().st_mtime,
-                "done": done,
-                "open": open_,
+                **summarize(p_, tasks),
             }
         )
     return rows
+
+
+def lane_name(row):
+    return row["worktree"] if row["feature"] == "-" else row["feature"]
 
 
 def render(rows, view=None, fx=None):
@@ -341,8 +264,8 @@ def render(rows, view=None, fx=None):
         "## Now",
         "",
         (
-            "Rebuilt by the overwatch loop from production, GitHub, tmux, each lane's `tasks.md` "
-            f"and its doit list whenever one of them changes. Read {time.strftime('%H:%M')} ET."
+            "Rebuilt by the overwatch loop from production, GitHub, tmux and each lane's "
+            f"`tasks.md` whenever one of them changes. Read {time.strftime('%H:%M')} ET."
         ),
     ]
     if fx and fx["prod"]:
@@ -357,14 +280,13 @@ def render(rows, view=None, fx=None):
             "",
             "### Sessions",
             "",
-            "| Window | Worktree | State | Context left | In progress (doit) | Open items |",
+            "| Window | Worktree | State | Context left | Next (tasks.md) | Open items |",
             "|---|---|---|---|---|---|",
         ]
-        for r in view["sessions"]:
-            active = r["active"] or ("none" if r["count"] else "")
-            out.append(
-                f"| `{r['window']}` | `{r['wt']}` | {r['state']} | {r['ctx']} | {active} | {r['count']} |"
-            )
+        out += [
+            f"| `{r['window']}` | `{r['wt']}` | {r['state']} | {r['ctx']} | {r['next']} | {r['count']} |"
+            for r in view["sessions"]
+        ]
     if fx:
         out += ["", "### Open PRs", ""]
         if fx["open"]:
@@ -389,7 +311,7 @@ def render(rows, view=None, fx=None):
             ]
     out += [
         "",
-        "### Feature tasks",
+        "### Tasks",
         "",
         "| Lane | Feature | Done | Open | Last change |",
         "|---|---|---|---|---|",
@@ -402,16 +324,14 @@ def render(rows, view=None, fx=None):
     for r in rows:
         if not r["open"]:
             continue
-        out += ["", f"**{r['feature']}**, open:", ""]
+        out += ["", f"**{lane_name(r)}**, open:", ""]
         out += [f"- {t}" for t in r["open"][:SHOW_OPEN]]
         if len(r["open"]) > SHOW_OPEN:
             out.append(f"- and {len(r['open']) - SHOW_OPEN} more in `{r['tasks']}`")
-    if view and view["yours"]:
-        out += ["", "### Yours on the lists", ""]
-        out += [
-            f"- `{name}`: {it['label']}" + (f" (`{it['wt']}`)" if it["wt"] else "")
-            for name, it in view["yours"]
-        ]
+    waiting = [(r, t) for r in rows for t in r.get("waiting", [])]
+    if waiting:
+        out += ["", "### Waiting on you", ""]
+        out += [f"- `{lane_name(r)}`: {t}" for r, t in waiting]
     out.append(END)
     return "\n".join(out)
 
@@ -535,7 +455,7 @@ def signature(rows):
 
 def sessions_sig(view):
     raw = json.dumps(
-        [(r["window"], r["state"], r["active"], r["count"]) for r in view["sessions"]]
+        [(r["window"], r["state"], r["next"], r["count"]) for r in view["sessions"]]
     )
     return hashlib.sha1(raw.encode()).hexdigest()
 
@@ -545,9 +465,9 @@ def once(force=False):
         st = load_state(name)
         rows = lanes(cfg.get("tmux_session", name))
         session = cfg.get("tmux_session", name)
-        view = lists_view(session)
+        view = sessions_view(session)
         fx = facts(cfg, panes(session))
-        sig = signature(rows) + view["sig"] + fx["sig"] + sessions_sig(view)
+        sig = signature(rows) + fx["sig"] + sessions_sig(view)
         if sig != st.get("sig") or force:
             # force also carries hand edits outside the section
             if write_section(cfg["note"], render(rows, view, fx)) or force:
@@ -590,7 +510,7 @@ def main():
         cfg = next(
             (c for c in config().values() if c.get("tmux_session") == args[1]), {}
         )
-        print(render(rows, lists_view(args[1]), facts(cfg, panes(args[1]))))
+        print(render(rows, sessions_view(args[1]), facts(cfg, panes(args[1]))))
     elif args[:1] == ["--once"]:
         once(force="--force" in args)
     elif args[:1] == ["--loop"]:

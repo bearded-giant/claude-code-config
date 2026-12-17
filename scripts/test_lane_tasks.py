@@ -46,15 +46,53 @@ def lane_repo():
 
 def test_summarize_counts_nested_boxes():
     path = TMP / "t.md"
-    path.write_text(TASKS)
-    done, open_ = mod.summarize(path)
-    assert done == 2 and open_ == ["1.2 second", "1.2.1 nested"]
+    path.write_text(TASKS + "- [ ] 1.3 rotate key (me: daily 17_1)\n")
+    got = mod.summarize(mod.prime(), path)
+    assert got == {
+        "done": 2,
+        "open": ["1.2 second", "1.2.1 nested", "1.3 rotate key (me: daily 17_1)"],
+        "waiting": ["1.3 rotate key (me: daily 17_1)"],
+    }, got
 
 
-def test_feature_of_finds_the_branch_feature():
-    root = lane_repo()
-    found = mod.feature_of(str(root))
-    assert found and found[1] == "lane" and found[2].name == "tasks.md"
+def test_lanes_and_sessions_read_feature_and_worktree_files():
+    feature_root = lane_repo()
+    loose = TMP / "loose"
+    subprocess.run(["git", "init", "-q", str(loose)], check=True)
+    (loose / ".giantmem").mkdir()
+    (loose / ".giantmem" / "tasks.md").write_text(
+        "- [ ] 1.1 pick scope (decide: design.md)\n"
+    )
+    bare = TMP / "bare"
+    subprocess.run(["git", "init", "-q", str(bare)], check=True)
+    plain = TMP / "plain"
+    plain.mkdir()
+    pane = {"state": "ready", "ctx": "40", "sid": "s"}
+    saved = mod.panes
+    mod.panes = lambda session: [
+        {**pane, "window": "a", "path": str(feature_root)},
+        {**pane, "window": "b", "path": str(feature_root / ".giantmem")},
+        {**pane, "window": "c", "path": str(loose)},
+        {**pane, "window": "d", "path": str(bare)},
+        {**pane, "window": "e", "path": str(plain)},
+    ]
+    try:
+        rows = mod.lanes("s")
+        view = mod.sessions_view("s")
+    finally:
+        mod.panes = saved
+    assert [(r["window"], r["feature"], r["worktree"]) for r in rows] == [
+        ("a", "lane", "lane"),
+        ("c", "-", "loose"),
+    ], rows
+    assert rows[1]["waiting"] == ["1.1 pick scope (decide: design.md)"]
+    got = [(r["window"], r["wt"], r["next"], r["count"]) for r in view["sessions"]]
+    assert got == [
+        ("a", "lane", "1.2 second", 2),
+        ("b", "lane", "1.2 second", 2),
+        ("c", "loose", "1.1 pick scope (decide: design.md)", 1),
+        ("d", "bare", "", 0),
+    ], got
 
 
 def test_section_is_inserted_then_replaced():
@@ -71,6 +109,7 @@ def test_section_is_inserted_then_replaced():
             "mtime": 0,
             "done": 2,
             "open": ["1.2 second"],
+            "waiting": [],
         }
     ]
     assert mod.write_section(str(note), mod.render(rows))
@@ -97,12 +136,13 @@ def test_once_publishes_on_change_and_respects_the_gap():
             "mtime": 1.0,
             "done": 1,
             "open": [],
+            "waiting": [],
         }
     ]
     mod.config = lambda: {"s": {"note": str(note), "min_publish_gap": 300}}
     mod.lanes = lambda session: rows
     mod.publish = lambda name, cfg: published.append(name) or True
-    mod.lists_view = lambda session: {"sessions": [], "yours": [], "sig": ""}
+    mod.sessions_view = lambda session: {"sessions": []}
     mod.facts = lambda cfg, panes: {"prod": [], "open": [], "merged": [], "sig": ""}
     mod.panes = lambda session: []
     mod.once()
@@ -118,29 +158,7 @@ def test_once_publishes_on_change_and_respects_the_gap():
     assert published == ["s", "s", "s"]
 
 
-DOIT = """List: ai-reports (3 items)
-
-[~] claude: [build] 258. build P5 records [wt:dbt-parity] [feat:dbt-parity]  [id:a_1]
-    notes:
-    something
-[ ] [gate] 205. Sources page: Gorgias reconnect [wt:sources] [feat:s]  [id:b_2]
-[ ] claude: [measure] 62. size the reread [wt:sources]  [id:c_3]
-"""
-
-
-def test_parse_items_reads_status_tags_and_owner():
-    items = mod.parse_items(DOIT)
-    assert [i["label"] for i in items] == [
-        "claude: [build] 258. build P5 records",
-        "[gate] 205. Sources page: Gorgias reconnect",
-        "claude: [measure] 62. size the reread",
-    ]
-    assert items[0]["active"] and items[0]["wt"] == "dbt-parity" and items[0]["claude"]
-    assert not items[1]["claude"] and items[1]["wt"] == "sources"
-
-
-def test_render_shows_sessions_prs_and_yours():
-    items = mod.parse_items(DOIT)
+def test_render_shows_sessions_prs_and_waiting():
     view = {
         "sessions": [
             {
@@ -148,7 +166,7 @@ def test_render_shows_sessions_prs_and_yours():
                 "wt": "dbt-parity",
                 "state": "ready",
                 "ctx": "49",
-                "active": items[0]["label"],
+                "next": "2.1 build P5 records",
                 "count": 1,
             },
             {
@@ -156,13 +174,23 @@ def test_render_shows_sessions_prs_and_yours():
                 "wt": "sources",
                 "state": "busy",
                 "ctx": "12",
-                "active": "",
-                "count": 2,
+                "next": "",
+                "count": 0,
             },
-        ],
-        "yours": [("ai-reports", items[1])],
-        "sig": "x",
+        ]
     }
+    rows = [
+        {
+            "window": "src wt",
+            "worktree": "sources",
+            "feature": "-",
+            "tasks": TMP / "t.md",
+            "mtime": 0,
+            "done": 0,
+            "open": ["1.1 reconnect Gorgias (me: daily 17_1)"],
+            "waiting": ["1.1 reconnect Gorgias (me: daily 17_1)"],
+        }
+    ]
     fx = {
         "prod": [("ai-reports", "v0.1.224")],
         "open": [
@@ -186,20 +214,20 @@ def test_render_shows_sessions_prs_and_yours():
         ],
         "sig": "y",
     }
-    text = mod.render([], view, fx)
+    text = mod.render(rows, view, fx)
     assert "Production: `ai-reports` runs `v0.1.224`." in text
-    assert (
-        "| `dbt wt` | `dbt-parity` | ready | 49 | claude: [build] 258. build P5 records | 1 |"
-        in text
-    )
-    assert "| `src wt` | `sources` | busy | 12 | none | 2 |" in text
+    assert "| Next (tasks.md) | Open items |" in text and "doit" not in text
+    assert "| `dbt wt` | `dbt-parity` | ready | 49 | 2.1 build P5 records | 1 |" in text
+    assert "| `src wt` | `sources` | busy | 12 |  | 0 |" in text
     assert (
         "| [ai-reports#292](u) T7 PR 2 | `mcp wt` | draft, dirty | 12-15 14:10 |"
         in text
     )
     assert "| [ai-reports#293](u) lanes | 12-15 14:15 | not released yet |" in text
+    assert "### Tasks" in text and "| `src wt` | `-` | 0 | 1 |" in text
+    assert "**sources**, open:" in text
     assert (
-        "- `ai-reports`: [gate] 205. Sources page: Gorgias reconnect (`sources`)"
+        "### Waiting on you\n\n- `sources`: 1.1 reconnect Gorgias (me: daily 17_1)"
         in text
     )
 
