@@ -20,7 +20,6 @@
       "model": "o",
       "heartbeat_minutes": 60,
       "mcp": [
-        "doit",
         "slayer-staff"
       ]
     }

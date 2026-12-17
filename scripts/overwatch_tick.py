@@ -32,7 +32,7 @@ DEFAULTS = {
     "min_gap_seconds": 120,
     "max_per_hour": 6,
     "timeout_seconds": 900,
-    "mcp": ["doit"],
+    "mcp": [],
 }
 
 
