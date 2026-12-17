@@ -4,6 +4,8 @@ import { DiscordBot } from './discord.ts'
 import { startHTTP } from './http.ts'
 import { registry } from './registry.ts'
 import { alert } from './alerts.ts'
+import { readAccess } from './access.ts'
+import { startTwingateWatch } from './twingate.ts'
 
 process.on('unhandledRejection', err => {
   process.stderr.write(`daemon: unhandled rejection: ${err}\n`)
@@ -35,6 +37,10 @@ bot.start()
     process.stderr.write('daemon: HTTP still serving; fix credentials and restart\n')
     void alert('error', `daemon Discord start failed: ${err}`)
   })
+
+startTwingateWatch(async text => {
+  for (const id of readAccess().allowFrom) await bot.sendDM(id, text)
+})
 
 const sweepTimer = setInterval(async () => {
   const stale = registry.sweepStale()

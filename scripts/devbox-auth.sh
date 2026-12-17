@@ -8,6 +8,7 @@
 #   scripts/devbox-auth.sh <server>                      # the box session for this directory, else the only one
 #   scripts/devbox-auth.sh <server> --session <name>     # a box tmux session by name (Discord `list` label)
 #   scripts/devbox-auth.sh atlassian --no-open           # print the link instead of opening it
+#   scripts/devbox-auth.sh twingate                      # the box's Twingate sign-in (session login or locked resource)
 
 set -euo pipefail
 
@@ -17,16 +18,43 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --session) [ $# -ge 2 ] || { echo "devbox-auth: --session needs a name" >&2; exit 2; }; SESSION="$2"; shift 2;;
     --no-open) OPEN=0; shift;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0;;
     -*)        echo "devbox-auth: unknown flag $1" >&2; exit 2;;
     *)         [ -z "$SERVER" ] || { echo "devbox-auth: one server at a time" >&2; exit 2; }; SERVER="$1"; shift;;
   esac
 done
-[ -n "$SERVER" ] || { sed -n '8,11p' "$0"; exit 2; }
+[ -n "$SERVER" ] || { sed -n '8,12p' "$0"; exit 2; }
 
 die() { echo "devbox-auth: $*" >&2; exit 1; }
 rsh() { local q; q=$(printf '%q ' "$@"); ssh -o BatchMode=yes "$REMOTE" "bash -l -s -- $q"; }
-field() { python3 -c 'import json, sys; print(json.loads(sys.argv[1]).get(sys.argv[2], ""))' "$1" "$2"; }
+field() { python3 -c 'import json, sys; v = json.loads(sys.argv[1]).get(sys.argv[2]); print("" if v is None else v)' "$1" "$2"; }
+
+if [ "$SERVER" = twingate ]; then
+  tg() { rsh <<'EOF'
+cd ~/dev/claude-code-config/discord-daemon && exec ~/.bun/bin/bun run src/twingate.ts
+EOF
+  }
+  S=$(tg) || die "the box check failed: $S"
+  [ "$S" != null ] || die "twingate is not installed on the box; scripts/setup-vps.sh installs it"
+  URL=$(field "$S" url)
+  if [ -z "$URL" ]; then
+    [ "$(field "$S" state)" = online ] || die "twingate on the box is $(field "$S" state); start it: ssh $REMOTE sudo systemctl start twingate"
+    echo "  twingate on the box: online, nothing to sign in"; exit 0
+  fi
+  if [ "$OPEN" = 1 ] && command -v open >/dev/null; then
+    open "$URL"
+    echo "  opened the Twingate sign-in in your browser; approve it there"
+  else
+    echo "  open this and approve it:"
+    echo "  $URL"
+  fi
+  for _ in $(seq 1 $((WAIT_S / 5))); do
+    sleep 5
+    S=$(tg 2>/dev/null) || continue
+    if [ -z "$(field "$S" url)" ] && [ "$(field "$S" locked)" = False ]; then echo "  signed in: twingate on the box is $(field "$S" state)"; exit 0; fi
+  done
+  die "no sign-in after ${WAIT_S}s"
+fi
 
 if [ -z "$SESSION" ]; then
   NAME=$(basename "$PWD")

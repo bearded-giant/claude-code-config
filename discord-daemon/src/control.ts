@@ -5,6 +5,7 @@ import { MessageType } from 'discord.js'
 import { HOME_ROOT } from './config.ts'
 import { registry } from './registry.ts'
 import { RESTART_USAGE, restartSessions } from './restart.ts'
+import { checkTwingate, describeTwingate } from './twingate.ts'
 import type { DiscordBot } from './discord.ts'
 import type { InboxEvent } from './types.ts'
 
@@ -41,6 +42,8 @@ export async function handleControlDM(input: string, userId: string, bot: Discor
       if (typeof s === 'string') return s
       return formatSession(s)
     }
+    case 'twingate':
+      return describeTwingate(await checkTwingate())
     case 'prune': {
       const gone = registry.pruneDormant(Date.now(), 0)
       if (!gone.length) return 'no dormant sessions'
@@ -135,6 +138,7 @@ function helpText(): string {
     `\`projects\` — repos and worktrees under \`${relFromRoot(PROJECTS_ROOT)}\``,
     `\`start [relpath] [--acct team|ent] [--effort ${START_FLAGS.effort!.join('|')}] [--model ${START_FLAGS.model!.join('|')}]\` — spawn a dclaude session in \`${HOME_ROOT}/<relpath>\` (mkdir -p if missing; no relpath: \`${relFromRoot(DEFAULT_SANDBOX)}\`)`,
     RESTART_USAGE,
+    '`twingate` — the box\'s Twingate state, with a sign-in link when the session login or a locked resource needs one (the daemon also DMs new links on its own)',
     '`help` — this',
     '',
     'For interactive chat with a session, post in its thread (not here).',
