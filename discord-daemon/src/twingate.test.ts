@@ -25,12 +25,12 @@ describe('parseStatus', () => {
 })
 
 describe('shouldNotify', () => {
-  test('a new link once, then not again within the hour', () => {
+  test('a new link once, then not again within six hours', () => {
     const t = Date.now()
     expect(shouldNotify(LINK, null, 0, t)).toBe(true)
     expect(shouldNotify(LINK, LINK, 0, t)).toBe(false)
-    expect(shouldNotify(`${LINK}2`, LINK, t, t + 60_000)).toBe(false)
-    expect(shouldNotify(`${LINK}2`, LINK, t, t + 3_600_000)).toBe(true)
+    expect(shouldNotify(`${LINK}2`, LINK, t, t + 3_600_000)).toBe(false)
+    expect(shouldNotify(`${LINK}2`, LINK, t, t + 6 * 3_600_000)).toBe(true)
     expect(shouldNotify(null, LINK, 0, t)).toBe(false)
   })
 })

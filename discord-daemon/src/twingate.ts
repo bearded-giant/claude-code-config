@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'child_process'
 
 export const AUTH_RESOURCE = process.env.TWINGATE_AUTH_RESOURCE ?? 'prod'
 const CHECK_MS = parseInt(process.env.TWINGATE_CHECK_MS ?? '300000', 10)
-const RENOTIFY_MS = 3_600_000
+const RENOTIFY_MS = 6 * 3_600_000
 
 export type TwingateState = { state: string; url: string | null; locked: boolean }
 
@@ -27,7 +27,7 @@ export function describeTwingate(s: TwingateState | null): string {
   if (!s) return 'twingate is not installed on the box'
   if (s.url) {
     const what = s.state === 'online' ? `resource \`${AUTH_RESOURCE}\`` : 'session login'
-    return `Twingate on the box needs a sign-in (${what}). Open <${s.url}> in any browser, or run \`scripts/devbox-auth.sh twingate\` on the laptop.`
+    return `Twingate on the box needs a sign-in (${what}). Open <${s.url}> in any browser, or run \`scripts/devbox-auth.sh twingate\` on the laptop. The link lives a few minutes; if it reports a session error, DM \`twingate\` for a fresh one.`
   }
   if (s.locked) return `twingate: ${s.state}, \`${AUTH_RESOURCE}\` locked; no sign-in link yet, ask again in a few seconds`
   return `twingate: ${s.state}`
