@@ -135,7 +135,7 @@ def context(data):
         "sid": data.get("session_id") or "",
         "provider": provider,
         "root": root,
-        "list": mod.list_name(root),
+        "list": mod.repo_label(root),
         "tmux": mod.tmux_window(),
         "slug": slug,
     }

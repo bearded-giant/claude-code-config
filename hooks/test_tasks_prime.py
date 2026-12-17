@@ -269,7 +269,7 @@ def path_cases(tmp):
     linked = os.path.join(tmp, "elsewhere", "golden-runs")
     git("-C", repo, "worktree", "add", "-q", "-b", "golden", linked)
     assert mod.worktree_name(linked) == "golden-runs"
-    assert mod.list_name(linked) == "cc"
+    assert mod.repo_label(linked) == "cc"
     meta = subprocess.run(
         [
             sys.executable,
@@ -342,7 +342,7 @@ def path_cases(tmp):
     )
     sub = os.path.join(sup, "monitor")
     assert mod.project(sub) == "monitor", mod.project(sub)
-    assert mod.list_name(sub) == "monitor"
+    assert mod.repo_label(sub) == "monitor"
     assert mod.worktree_name(sub) is None
     assert mod.project(sup) == "tools"
     shutil.rmtree(sup)
@@ -513,16 +513,160 @@ def link_cases() -> None:
                     os.environ[k] = v
 
 
+PRIME = str(Path(__file__).with_name("tasks_prime.py"))
+
+TASKS = """# Tasks
+- [ ] 1.1 ...
+- [ ] 2.3 wire token refresh (dep 2.1) (mr ai-platform#412)
+  - files: src/auth/refresh.py
+- [x] 2.1 land cache (sha abc1234)
+* [X] 2.4 ~~wire retries~~ WONTFIX superseded by 2.6
+  - [ ] 2.5 keep (shared cache) (depends on x) (mrs ok) (sha 256 support)
+- [ ] 2.6 retry (dep on 2.1) (dep 2.2, 2.9a)
+- [ ] 2.7 after refresh (dep 2.3)
+- [ ] 3.1a owed thing (me: daily 1797516780_7131899)
+- [ ] 3.2 settle scope (decide: .giantmem/features/x/design.md)
+- [ ] loose line without a handle
+- [ ] 3.3 bad tags (me: weekly 1) (mr nope) (decide: )
+"""
+
+
+def parse_cases():
+    items = mod.parse_tasks(TASKS)
+    by = {i["handle"]: i for i in items}
+    # the feature.py placeholder is no work
+    assert [i["handle"] for i in items] == [
+        "2.3",
+        "2.1",
+        "2.4",
+        "2.5",
+        "2.6",
+        "2.7",
+        "3.1a",
+        "3.2",
+        "",
+        "3.3",
+    ], items
+    first = by["2.3"]
+    assert first == {
+        "done": False,
+        "handle": "2.3",
+        "text": "wire token refresh",
+        "raw": "2.3 wire token refresh (dep 2.1) (mr ai-platform#412)",
+        "deps": ["2.1"],
+        "mr": "ai-platform#412",
+        "sha": "",
+        "me": "",
+        "decide": "",
+        "line_no": 3,
+    }, first
+    assert by["2.1"]["done"] and by["2.1"]["sha"] == "abc1234"
+    assert by["2.4"]["done"] and by["2.4"]["text"].startswith("~~wire retries~~")
+    # look-alike parentheticals stay in the label
+    assert by["2.5"]["text"] == (
+        "keep (shared cache) (depends on x) (mrs ok) (sha 256 support)"
+    ), by["2.5"]
+    assert by["2.5"]["deps"] == [] and by["2.5"]["sha"] == ""
+    assert by["2.6"]["deps"] == ["2.1", "2.2", "2.9a"], by["2.6"]
+    assert by["3.1a"]["me"] == "daily 1797516780_7131899"
+    assert by["3.2"]["decide"] == ".giantmem/features/x/design.md"
+    assert by[""]["text"] == "loose line without a handle" and not by[""]["done"]
+    bad = by["3.3"]
+    assert bad["text"] == "bad tags (me: weekly 1) (mr nope) (decide: )", bad
+    assert not (bad["me"] or bad["mr"] or bad["decide"])
+
+    # 2.6 names a handle that is open and two that do not exist; 2.7 waits on open 2.3
+    assert [i["handle"] for i in mod.ready(items)] == ["2.3", "2.5", "", "3.3"]
+    # lines waiting on the user still show as next
+    waiting = mod.parse_tasks("- [x] 1.2 a\n- [ ] 1.3 b (me: daily x1)\n")
+    assert mod.next_item(waiting)["handle"] == "1.3" and not mod.ready(waiting)
+    assert mod.next_item(items)["handle"] == "2.3"
+    assert mod.next_item(mod.parse_tasks("- [x] 1.1 done\n- [ ] 1.1 ...\n")) is None
+
+
+def resolver_cases():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = os.path.realpath(tmp)
+        repo = os.path.join(tmp, "res")
+        git("init", "-q", repo)
+        git("-C", repo, "commit", "-q", "--allow-empty", "-m", "x")
+        git("-C", repo, "checkout", "-q", "-b", "feat")
+        feats = Path(repo, ".giantmem", "features")
+        wt_file = Path(repo, ".giantmem", "tasks.md")
+
+        def write_feats(data):
+            feats.mkdir(parents=True, exist_ok=True)
+            (feats / "features.json").write_text(json.dumps(data), encoding="utf-8")
+
+        def feature(name):
+            (feats / name).mkdir(parents=True, exist_ok=True)
+            path = feats / name / "tasks.md"
+            path.write_text("# Tasks\n", encoding="utf-8")
+            return path
+
+        def ip(branch):
+            return {"status": "in_progress", "branch": branch}
+
+        # no features.json: the worktree file, even while it is missing
+        assert mod.tasks_file(repo) == (None, wt_file), mod.tasks_file(repo)
+        solo, mine = feature("solo"), feature("mine")
+        write_feats(
+            {"solo": ip("other"), "old": {"status": "complete", "branch": "feat"}}
+        )
+        # the only in_progress feature wins off its branch
+        assert mod.tasks_file(repo) == ("solo", solo)
+        write_feats({"solo": ip("other"), "mine": ip("feat")})
+        assert mod.tasks_file(repo) == ("mine", mine)
+        write_feats({"solo": ip("other"), "mine": ip("x")})
+        assert mod.tasks_file(repo) == (None, wt_file)
+        (feats / "bare").mkdir()
+        write_feats({"bare": ip("feat")})
+        assert mod.tasks_file(repo) == (None, wt_file)
+        plain = os.path.join(tmp, "plain")
+        os.makedirs(plain)
+        assert mod.tasks_file(plain) == (None, None)
+
+        def cli(*args, check=True):
+            return subprocess.run(
+                [sys.executable, PRIME, *args],
+                capture_output=True,
+                text=True,
+                check=check,
+            )
+
+        assert cli("--tasks-path", "--cwd", repo).stdout == f"{wt_file}\n"
+        assert not wt_file.exists()
+        # --init writes the scaffold once, then only prints the path
+        assert cli("--init", "--cwd", repo).stdout == f"{wt_file}\n"
+        body = wt_file.read_text(encoding="utf-8")
+        assert body.startswith("---\ntype: tasks\nrepo: res\nstatus: draft\n"), body
+        assert body.endswith("# Tasks\n\n## 1. Work\n\n") and "- [" not in body, body
+        wt_file.write_text(body + "- [ ] 1.1 keep me\n", encoding="utf-8")
+        assert cli("--init", "--cwd", repo).stdout == f"{wt_file}\n"
+        assert "keep me" in wt_file.read_text(encoding="utf-8")
+        # a resolved feature file is printed, never scaffolded over
+        wt_file.unlink()
+        write_feats({"solo": ip("feat")})
+        assert cli("--init", "--cwd", repo).stdout == f"{solo}\n"
+        assert not wt_file.exists() and solo.read_text(encoding="utf-8") == "# Tasks\n"
+        out = cli("--init", "--cwd", plain, check=False)
+        assert out.returncode == 1 and "not a git repo" in out.stderr, out
+        assert not os.path.exists(os.path.join(plain, ".giantmem"))
+
+
 def main() -> None:
     for root, expected in CASES:
-        got = mod.list_name(root)
+        got = mod.repo_label(root)
         assert got == expected, f"{root}: {got!r} != {expected!r}"
         assert len(got) <= mod.MAX_LIST_NAME
+    assert mod.list_name is mod.repo_label
+    parse_cases()
+    resolver_cases()
     for root, expected in WORKTREES:
         assert mod.worktree_name(root) == expected, root
 
     # one word longer than the cap is hard cut
-    long = mod.list_name("/dev/" + "a" * 40)
+    long = mod.repo_label("/dev/" + "a" * 40)
     assert long == "a" * mod.MAX_LIST_NAME
     hook_cases()
     link_cases()

@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 LISTS_DIR = os.path.expanduser("~/.local/share/nvim/doit/lists")
 SESSION_FILE = os.path.expanduser("~/.local/share/nvim/doit/session.json")
@@ -34,6 +35,32 @@ MAX_HANDOFFS = 6
 # do-it.nvim's create_list / rename_list reject longer names
 MAX_LIST_NAME = 24
 ORG_PREFIX = "recharge-"
+BOX = re.compile(r"^(\s*)[-*] \[([ xX])\] (.*)$")
+HANDLE = re.compile(r"^(\d+\.\d+[a-z]?)\s+(.*)$")
+TAG = re.compile(r"\s*\((dep|mr|sha|me:|decide:)\s+([^)]*)\)")
+DEP_HANDLE = re.compile(r"\d+\.\d+[a-z]?")
+VALID = {
+    "dep": lambda v: bool(DEP_HANDLE.search(v)),
+    "mr": lambda v: bool(re.fullmatch(r"[\w.-]+[#!]\d+", v.strip())),
+    "sha": lambda v: bool(re.fullmatch(r"[0-9a-f]{7,40}", v.strip())),
+    "me:": lambda v: bool(re.fullmatch(r"daily \S+", v.strip())),
+    "decide:": lambda v: bool(v.strip()),
+}
+PLACEHOLDER = re.compile(r"^1\.1 \.\.\.\s*$")
+SCAFFOLD = """---
+type: tasks
+repo: {repo}
+status: draft
+lifecycle: durable
+created: {day}
+updated: {day}
+---
+
+# Tasks
+
+## 1. Work
+
+"""
 
 
 def git_root(cwd: str) -> str:
@@ -211,6 +238,114 @@ def active_feature(root: str):
         if branch and meta.get("branch") == branch:
             return name
     return active[0][0]
+
+
+def split_tags(body: str):
+    tags = {"deps": [], "mr": "", "sha": "", "me": "", "decide": ""}
+
+    def strip(t):
+        key, val = t.group(1), t.group(2)
+        # a parenthetical that only looks like a tag stays in the label: (sha 256 support)
+        if not VALID[key](val):
+            return t.group(0)
+        if key == "dep":
+            tags["deps"] += DEP_HANDLE.findall(val)
+        else:
+            field = key.rstrip(":")
+            tags[field] = tags[field] or val.strip()
+        return ""
+
+    return TAG.sub(strip, body).strip(), tags
+
+
+def parse_tasks(text: str) -> list:
+    items = []
+    for n, line in enumerate(text.splitlines(), 1):
+        m = BOX.match(line)
+        if not m or PLACEHOLDER.match(m.group(3)):
+            continue
+        raw = m.group(3).strip()
+        h = HANDLE.match(raw)
+        label, tags = split_tags(h.group(2) if h else raw)
+        items.append(
+            {
+                "done": m.group(2) != " ",
+                "handle": h.group(1) if h else "",
+                "text": label,
+                "raw": raw,
+                **tags,
+                "line_no": n,
+            }
+        )
+    return items
+
+
+def ready(items: list) -> list:
+    closed = {i["handle"] for i in items if i["done"] and i["handle"]}
+    return [
+        i
+        for i in items
+        if not (i["done"] or i["me"] or i["decide"])
+        and all(d in closed for d in i["deps"])
+    ]
+
+
+def next_item(items: list):
+    return next((i for i in items if not i["done"]), None)
+
+
+def tasks_file(root: str):
+    # git_root falls back to the cwd outside a repo, so this checks on its own
+    try:
+        out = subprocess.run(
+            ["git", "-C", root, "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+    top = out.stdout.strip()
+    if out.returncode or not top:
+        return None, None
+    base = Path(top) / ".giantmem"
+    try:
+        feats = json.loads(
+            (base / "features" / "features.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        feats = {}
+    live = (
+        [
+            k
+            for k, v in feats.items()
+            if isinstance(v, dict) and v.get("status") == "in_progress"
+        ]
+        if isinstance(feats, dict)
+        else []
+    )
+    branch = current_branch(top)
+    name = next((k for k in live if feats[k].get("branch") == branch), None)
+    if name is None and len(live) == 1:
+        name = live[0]
+    path = base / "features" / name / "tasks.md" if name else None
+    if path and path.exists():
+        return name, path
+    return None, base / "tasks.md"
+
+
+def init_tasks(root: str):
+    feat, path = tasks_file(root)
+    if path is None or feat or path.exists():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    day = time.strftime("%Y-%m-%d")
+    path.write_text(
+        SCAFFOLD.format(repo=project(str(path.parent.parent)), day=day),
+        encoding="utf-8",
+    )
+    return path
 
 
 def load_todos(path: str):
@@ -469,7 +604,7 @@ def ready_handoffs(root: str, feat):
     return primary, rest
 
 
-def list_name(root: str) -> str:
+def repo_label(root: str) -> str:
     words = project(root).removeprefix(ORG_PREFIX).split("-")
     # the tmux chip shows the whole name, so shed trailing words rather than cut mid-word
     while len(words) > 1 and len("-".join(words)) > MAX_LIST_NAME:
@@ -477,6 +612,9 @@ def list_name(root: str) -> str:
     name = "-".join(words)[:MAX_LIST_NAME].rstrip("-")
     # daily twins are labeled "<list>: ...", so a list named claude reads as a `claude:` burn item
     return "claude-repo" if name == "claude" else name
+
+
+list_name = repo_label
 
 
 def add_params(name: str, wt, feat) -> str:
@@ -495,7 +633,7 @@ def main() -> None:
     root = git_root(cwd)
     feat = active_feature(root)
     wt = worktree_name(root)
-    name = list_name(root)
+    name = repo_label(root)
 
     path = os.path.join(LISTS_DIR, f"{name}.json")
     exists = os.path.isfile(path)
@@ -643,22 +781,32 @@ def cli() -> None:
     parser.add_argument("--name-only", action="store_true")
     parser.add_argument("--meta", action="store_true")
     parser.add_argument("--handoff-path", action="store_true")
+    parser.add_argument("--tasks-path", action="store_true")
+    parser.add_argument("--init", action="store_true")
     parser.add_argument("--feature")
     parser.add_argument("--cwd")
     args = parser.parse_args()
-    if not (args.name_only or args.meta or args.handoff_path):
+    if not (
+        args.name_only or args.meta or args.handoff_path or args.tasks_path or args.init
+    ):
         main()
         return
     root = git_root(args.cwd or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    if args.tasks_path or args.init:
+        path = init_tasks(root) if args.init else tasks_file(root)[1]
+        if path is None:
+            sys.exit(f"not a git repo: {root}")
+        print(path)
+        return
     if args.handoff_path:
         print(handoff_path(root, args.feature))
         return
     if args.meta:
-        print(f"list: {list_name(root)}")
+        print(f"list: {repo_label(root)}")
         print(f"worktree: {worktree_name(root) or '-'}")
         print(f"feature: {active_feature(root) or '-'}")
         return
-    print(list_name(root))
+    print(repo_label(root))
 
 
 if __name__ == "__main__":
