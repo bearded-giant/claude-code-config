@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import importlib.util
 import json
 import os
@@ -121,3 +122,20 @@ def test_missing_script_path_keeps_the_boxs_own_entry():
         out = run_remote(home, want)
         assert lines(calls) == []
         assert "doit: /Users/nobody/doit.js is not on the box; kept the box's own entry" in out
+
+
+def test_shell_digest_follows_content_and_skips_junk():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        shell = home / "dotfiles/shell/scripts"
+        shell.mkdir(parents=True)
+        (shell / "wt-x.sh").write_text("X_INSTALL_CMD=\"make setup\"\n")
+        mod.HOME = home
+        first = mod.shell_digest()
+        (shell / "old.bak").write_text("ignored")
+        (shell / ".DS_Store").write_text("ignored")
+        assert mod.shell_digest() == first
+        (shell / "wt-x.sh").write_text("X_INSTALL_CMD=\"pnpm i\"\n")
+        assert mod.shell_digest() != first
+        mod.HOME = home / "nowhere"
+        assert mod.shell_digest() == hashlib.sha256().hexdigest()

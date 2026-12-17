@@ -87,11 +87,41 @@ print("\n".join(out) or "in sync")
 """
 
 
+def shell_digest():
+    shell = HOME / "dotfiles/shell"
+    h = hashlib.sha256()
+    for f in sorted(shell.rglob("*")) if shell.is_dir() else []:
+        if f.is_file() and f.name != ".DS_Store" and not f.name.endswith(".bak"):
+            h.update(str(f.relative_to(shell)).encode())
+            h.update(f.read_bytes())
+    return h.hexdigest()
+
+
 def desired():
     cj = json.loads((HOME / ".claude.json").read_text(encoding="utf-8"))
     settings = json.loads((HOME / ".claude/settings.json").read_text(encoding="utf-8"))
     projects = {p: d["mcpServers"] for p, d in (cj.get("projects") or {}).items() if d.get("mcpServers")}
-    return {"user": cj.get("mcpServers") or {}, "projects": projects, "plugins": settings.get("enabledPlugins") or {}}
+    return {
+        "user": cj.get("mcpServers") or {},
+        "projects": projects,
+        "plugins": settings.get("enabledPlugins") or {},
+        "shell": shell_digest(),
+    }
+
+
+# the box's dotfiles are an rsync copy, not a clone, so worktree configs and aliases only move when pushed
+def sync_shell():
+    shell = HOME / "dotfiles/shell"
+    if not shell.is_dir():
+        return 0, ""
+    r = subprocess.run(
+        ["rsync", "-az", "--delete", "--exclude=.DS_Store", "--exclude=*.bak", f"{shell}/", f"{BOX}:dotfiles/shell/"],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    return r.returncode, "dotfiles/shell mirrored" if r.returncode == 0 else f"dotfiles/shell rsync failed: {r.stderr.strip()[:200]}"
 
 
 def digest(payload):
@@ -114,6 +144,9 @@ def push(payload):
 def now():
     payload = desired()
     code, text = push(payload)
+    shell_code, shell_text = sync_shell()
+    code = code or shell_code
+    text = "\n".join(t for t in (text, shell_text) if t)
     STATE.mkdir(parents=True, exist_ok=True)
     with open(LOG, "a", encoding="utf-8") as log:
         for line in (text or "no output").splitlines():
