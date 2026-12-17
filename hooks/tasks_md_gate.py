@@ -13,11 +13,25 @@ CONFIG = HOOKS.parent / "config" / "context_reset.json"
 SHIP = re.compile(
     r"\b(git\s+(?:-C\s+\S+\s+)?(?:commit|push)|gh\s+pr\s+create|glab\s+mr\s+create)\b"
 )
+SCOPE_OUT = (
+    " If this turn's commits do not belong to this file's scope, say so in one line "
+    "and stop again. TASKS_MD_GATE=off bypasses."
+)
 REASON = (
     "This turn shipped code ({what}) but the feature `{feature}` tasks.md was not "
     "touched this turn: {path}. Check off the tasks that landed, add the tasks this "
     "work created or found (follow-ups, review findings, deferred pieces), then stop. "
-    "tasks.md is the record this lane is tracked by. `TASKS_MD_GATE=off` bypasses."
+    "tasks.md is the record this lane is tracked by." + SCOPE_OUT
+)
+OPEN_LINES = (
+    "This turn committed ({what}) but the worktree tasks file was not touched this "
+    "turn: {path}. Close the lines that landed with their (sha …) tag, add the lines "
+    "this work created or found, then stop." + SCOPE_OUT
+)
+NO_LINES = (
+    "This turn made {n} commits ({what}) and the worktree tasks file {state}: {path}. "
+    "Record this turn's work as lines, closed with their (sha …) tag where landed"
+    "{create}, then stop." + SCOPE_OUT
 )
 MERGED = (
     "The open line `{line}` in {path} names {ref}, which merged{when}. Close it "
@@ -171,6 +185,38 @@ def block(reason):
     print(json.dumps({"decision": "block", "reason": reason}))
 
 
+def lines_reason(p, feature, path, shipped, start):
+    if start is None or not shipped:
+        return None
+    root = path.parents[3] if feature else path.parents[1]
+    worktree_file = root / ".giantmem" / "tasks.md"
+    # a plain clone's feature file covers every session there, so either file counts
+    if any(f.exists() and f.stat().st_mtime >= start for f in {path, worktree_file}):
+        return None
+    what = ", ".join(dict.fromkeys(shipped))
+    if feature:
+        return REASON.format(what=what, feature=feature, path=path)
+    commits = [c for c in shipped if c.endswith("commit")]
+    try:
+        items = p.parse_tasks(path.read_text(encoding="utf-8")) if path.exists() else []
+    except OSError:
+        return None
+    has_open = any(not i["done"] for i in items)
+    if has_open and commits:
+        return OPEN_LINES.format(what=what, path=path)
+    if not has_open and len(commits) >= 2:
+        create = (
+            ""
+            if path.exists()
+            else f"; create it first: python3 ~/.claude/hooks/tasks_prime.py --init --cwd {root}"
+        )
+        state = "has no open line" if path.exists() else "does not exist"
+        return NO_LINES.format(
+            n=len(commits), what=what, state=state, path=path, create=create
+        )
+    return None
+
+
 def main():
     if os.environ.get("TASKS_MD_GATE") == "off":
         return
@@ -180,10 +226,7 @@ def main():
         data = json.loads(sys.stdin.read() or "{}")
     except ValueError:
         return
-    pane = os.environ.get("TMUX_PANE")
-    if data.get("stop_hook_active") or not pane:
-        return
-    if not in_scope(run("tmux", "display", "-p", "-t", pane, "#S").strip()):
+    if data.get("stop_hook_active"):
         return
     cwd = data.get("cwd") or os.getcwd()
     p = prime()
@@ -191,9 +234,14 @@ def main():
     if path is None:
         return
     start, shipped = turn(data.get("transcript_path") or "")
-    if feature and start is not None and shipped and path.stat().st_mtime < start:
-        what = ", ".join(dict.fromkeys(shipped))
-        block(REASON.format(what=what, feature=feature, path=path))
+    reason = lines_reason(p, feature, path, shipped, start)
+    if reason:
+        block(reason)
+        return
+    pane = os.environ.get("TMUX_PANE")
+    if not pane or not path.exists():
+        return
+    if not in_scope(run("tmux", "display", "-p", "-t", pane, "#S").strip()):
         return
     slug = remote_slug(cwd)
     try:

@@ -176,12 +176,21 @@ def test_an_earlier_turns_commit_does_not_count():
     )
 
 
-def test_other_tmux_session_and_retry_and_bypass_pass():
+def test_any_session_is_gated_and_retry_and_bypass_pass():
     root, _ = repo()
     t = transcript(["git commit -m x"], now_iso(-60))
     SESSION["name"] = "work"
-    assert run_hook({"cwd": str(root), "transcript_path": t}) is None
-    SESSION["name"] = "slayer"
+    try:
+        out = run_hook({"cwd": str(root), "transcript_path": t})
+    finally:
+        SESSION["name"] = "slayer"
+    assert out is not None and "say so in one line" in out["reason"], out
+    os.environ.pop("TMUX_PANE", None)
+    sys.stdin = io.StringIO(json.dumps({"cwd": str(root), "transcript_path": t}))
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        mod.main()
+    assert '"decision": "block"' in buf.getvalue()
     assert (
         run_hook({"cwd": str(root), "transcript_path": t, "stop_hook_active": True})
         is None
@@ -192,6 +201,65 @@ def test_other_tmux_session_and_retry_and_bypass_pass():
     with redirect_stdout(buf):
         mod.main()
     assert buf.getvalue() == ""
+
+
+def worktree_repo(text=None):
+    root = Path(tempfile.mkdtemp(dir=TMP))
+    real_run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    wt = root / ".giantmem" / "tasks.md"
+    if text is not None:
+        wt.parent.mkdir(parents=True)
+        wt.write_text(text)
+        old = time.time() - 3600
+        os.utime(wt, (old, old))
+    return root, wt
+
+
+def test_worktree_file_with_open_lines_blocks_a_commit():
+    root, wt = worktree_repo("- [ ] 1.1 build\n")
+    t = transcript(["git commit -m x"], now_iso(-60))
+    out = run_hook({"cwd": str(root), "transcript_path": t})
+    assert out is not None and str(wt) in out["reason"] and "worktree" in out["reason"]
+    # a push alone is no commit
+    assert (
+        run_hook(
+            {
+                "cwd": str(root),
+                "transcript_path": transcript(["git push"], now_iso(-60)),
+            }
+        )
+        is None
+    )
+    wt.touch()
+    assert run_hook({"cwd": str(root), "transcript_path": t}) is None
+
+
+def test_two_commits_with_no_open_line_block():
+    t = transcript(["git commit -m a", "git commit -m b"], now_iso(-60))
+    root, wt = worktree_repo()
+    out = run_hook({"cwd": str(root), "transcript_path": t})
+    assert out is not None and "does not exist" in out["reason"], out
+    assert f"tasks_prime.py --init --cwd {root.resolve()}" in out["reason"], out
+    root, wt = worktree_repo("- [x] 1.1 done (sha abc1234)\n")
+    out = run_hook({"cwd": str(root), "transcript_path": t})
+    assert out is not None and "has no open line" in out["reason"], out
+    assert "--init" not in out["reason"]
+    one = transcript(["git commit -m a"], now_iso(-60))
+    assert run_hook({"cwd": str(root), "transcript_path": one}) is None
+
+
+def test_touching_the_worktree_file_satisfies_the_feature_rule():
+    root, _ = repo()
+    wt = root / ".giantmem" / "tasks.md"
+    wt.write_text("- [ ] 1.1 unrelated fix\n")
+    t = transcript(["git commit -m x"], now_iso(-60))
+    assert run_hook({"cwd": str(root), "transcript_path": t}) is None
+
+
+def test_not_a_repo_passes():
+    plain = Path(tempfile.mkdtemp(dir=TMP))
+    t = transcript(["git commit -m a", "git commit -m b"], now_iso(-60))
+    assert run_hook({"cwd": str(plain), "transcript_path": t}) is None
 
 
 def test_a_session_turned_on_by_its_tmux_option_is_gated():
