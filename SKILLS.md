@@ -40,9 +40,9 @@
 
 | Skill | Purpose |
 |-------|---------|
-| `/burn` | Burn down `claude:`-marked doit todos, sequence-first then priority (`--list`, `--priority`, `--max`, `--dry-run`) |
+| `/burn` | Burn down the ready lines of the session tasks file in file order (`--file`, `--section`, `--max`, `--dry-run`) |
 | `/auto <scope> \| off` | Autonomous mode: analyze the scope and ask every clarification up front, post `AUTO RUN STARTED`, then work end to end without questions, ship each tested piece, babysit every MR, log each call made alone in the feature's `decisions.md`, and end with `/wrap` as the done signal; `hooks/auto_mode.py` enforces it at Stop |
-| `/doit-prune` | Verify a doit list against live code, MR state, and its docs: complete landed items and resolved decisions, keep `decision` items 1:1 with doc Open Questions, delete stale items and noise, rewrite drifted ones, offer to delete an emptied list (`--list`, `--all`, `--mr`, `--auto`, `--dry-run`) |
+| `/tasks-prune` | Verify the session tasks file against live code, MR state, `daily`, and its docs: close landed lines, close `me:` lines whose `daily` item is done and `decide:` lines whose question is resolved, add `decide:` lines for unmirrored Open Questions, close dropped lines as won't-fix, rewrite drifted ones (`--file`, `--mr`, `--auto`, `--dry-run`) |
 
 ## Workspace
 

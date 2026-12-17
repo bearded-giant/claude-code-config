@@ -768,7 +768,7 @@ def main() -> None:
         ),
         "  - every new item gets the add_todo params above; work for another "
         "feature passes that feature's name, same list",
-        "  - stale or non-code items here -> /doit-prune",
+        "  - stale or non-code items here -> /tasks-prune",
         "  - `claude:` items are model-assigned; /burn drains them. Do not "
         "auto-burn and do not quiz the user about the list at startup",
         "</system-reminder>",
