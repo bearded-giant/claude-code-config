@@ -53,7 +53,7 @@ echo "  session:  $SESSION on $REMOTE"
 START=$(tool start "=$SESSION:" "$SERVER") || die "the box helper failed: $START"
 ERR=$(field "$START" error)
 [ -z "$ERR" ] || { echo "$(field "$START" screen)" >&2; die "$ERR"; }
-URL=$(field "$START" url); PORT=$(field "$START" port); BASE=$(field "$START" baseline)
+URL=$(field "$START" url); PORT=$(field "$START" port); BASE=$(field "$START" baseline); FAILS=$(field "$START" failBaseline)
 echo "  server:   $(field "$START" server), callback port $PORT"
 
 ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -L "$PORT:localhost:$PORT" "$REMOTE" &
@@ -74,6 +74,6 @@ for _ in $(seq 1 $((WAIT_S / 3))); do
   sleep 3
   STATE=$(tool state "=$SESSION:" "$SERVER" 2>/dev/null) || continue
   if [ "$(field "$STATE" signIns)" -gt "$BASE" ]; then echo "  signed in: $SERVER on the box ($SESSION)"; exit 0; fi
-  [ "$(field "$STATE" failed)" = "True" ] && die "the box session reported a failed sign-in; check it with cvps or !screen"
+  [ "$(field "$STATE" failures)" -gt "$FAILS" ] && die "the box session reported: $(field "$STATE" lastFailure)"
 done
 die "no sign-in after ${WAIT_S}s; the tunnel closes now"

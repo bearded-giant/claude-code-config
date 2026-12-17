@@ -426,8 +426,9 @@ export function countSignIns(raw: string, server: string): number {
   return stripAnsi(raw).split('\n').filter(l => /signed in|authenticated and connected/i.test(l) && l.toLowerCase().includes(q)).length
 }
 
-export function signInFailed(raw: string): boolean {
-  return /(authentication|sign-in|oauth)[^\n]*(fail|error)/i.test(stripAnsi(raw))
+// result lines only (the dialog's ✘ status, a ⎿ command result): the session's own transcript mentions sign-in failures too
+export function signInFailures(raw: string): string[] {
+  return stripAnsi(raw).split('\n').map(l => l.trim()).filter(l => /^(✘|⎿)/.test(l) && /(authentication|sign-in|oauth|authoriz)/i.test(l) && /(fail|error|denied)/i.test(l))
 }
 
 const MCP_DIALOG = /MCP servers?\b|Manage MCP/
@@ -471,11 +472,13 @@ export function configuredServers(raw: string): string[] {
   }
 }
 
-export type McpAuthStart = { url?: string; port?: string; server?: string; baseline: number; error?: string; screen: string }
+export type McpAuthStart = { url?: string; port?: string; server?: string; baseline: number; failBaseline: number; error?: string; screen: string }
 
 export async function startMcpAuth(pane: string, query: string): Promise<McpAuthStart> {
-  const baseline = countSignIns(capturePane(pane) ?? '', query)
-  const fail = (error: string): McpAuthStart => ({ error, baseline, screen: screen(pane) })
+  const before = capturePane(pane) ?? ''
+  const baseline = countSignIns(before, query)
+  const failBaseline = signInFailures(before).length
+  const fail = (error: string): McpAuthStart => ({ error, baseline, failBaseline, screen: screen(pane) })
   const opened = await openMcpList(pane)
   if (opened) return fail(opened)
   const list = readMenu(pane)!
@@ -500,12 +503,13 @@ export async function startMcpAuth(pane: string, query: string): Promise<McpAuth
     await sleep(1000)
     const raw = capturePane(pane) ?? ''
     const url = extractUrls(stripAnsi(raw).split('\n')).find(u => callbackPort(u))
-    if (url) return { url, port: callbackPort(url), server, baseline, screen: formatScreen(raw) }
+    if (url) return { url, port: callbackPort(url), server, baseline, failBaseline, screen: formatScreen(raw) }
   }
   return fail(`no sign-in link appeared for ${server}`)
 }
 
-export function mcpAuthState(pane: string, query: string): { signIns: number; failed: boolean } {
+export function mcpAuthState(pane: string, query: string): { signIns: number; failures: number; lastFailure: string } {
   const raw = capturePane(pane) ?? ''
-  return { signIns: countSignIns(raw, query), failed: signInFailed(raw) }
+  const failures = signInFailures(raw)
+  return { signIns: countSignIns(raw, query), failures: failures.length, lastFailure: failures.at(-1) ?? '' }
 }

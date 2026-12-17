@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { authHint, callbackPort, configuredServers, countSignIns, extractUrls, signInFailed, formatScreen, formatUsage, menuKey, menuRefusal, parseMenu, parseThreadCommand, pickItem, runThreadCommand } from './thread-commands.ts'
+import { authHint, callbackPort, configuredServers, countSignIns, extractUrls, signInFailures, formatScreen, formatUsage, menuKey, menuRefusal, parseMenu, parseThreadCommand, pickItem, runThreadCommand } from './thread-commands.ts'
 
 describe('parseThreadCommand', () => {
   test('slash command with args becomes one line', () => {
@@ -313,9 +313,11 @@ describe('mcp sign-in helpers', () => {
     expect(countSignIns(raw + '  ⎿  Signed in and connected to plugin:kai:watchtower.\n', 'watchtower')).toBe(2)
   })
 
-  test('signInFailed spots a failed authentication line', () => {
-    expect(signInFailed('  ⎿  Authentication failed: invalid_grant')).toBe(true)
-    expect(signInFailed('  ⎿  Signed in and connected to x.')).toBe(false)
+  test('signInFailures counts result lines, not transcript text', () => {
+    expect(signInFailures('  ⎿  Authentication failed: invalid_grant')).toEqual(['⎿  Authentication failed: invalid_grant'])
+    expect(signInFailures('  ✘ Client authentication failed')).toEqual(['✘ Client authentication failed'])
+    expect(signInFailures('  the browser lands on a failed localhost page after sign-in')).toEqual([])
+    expect(signInFailures('  ⎿  Signed in and connected to x.')).toEqual([])
   })
 })
 
