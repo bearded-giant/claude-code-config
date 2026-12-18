@@ -26,6 +26,10 @@ MERMAID = ('<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermai
 NOTE_META = '<meta name="artifact-kind" content="note">'
 NOTE_FLAG = "Private note · not for sharing"
 IMG_RE = re.compile(r"^!\[([^\]]*)\]\(([^)]+)\.png\)$", re.M)
+SVG_RE = re.compile(r"^!\[([^\]]*)\]\(([^)]+\.svg)\)$", re.M)
+SHOT_JS = ('<script>document.querySelectorAll("figure.shot").forEach(f => f.addEventListener("click", () => f.classList.toggle("open")));\n'
+           'addEventListener("keydown", e => { if (e.key === "Escape") '
+           'document.querySelectorAll("figure.shot.open").forEach(f => f.classList.remove("open")); });</script>\n')
 NUM_RE = re.compile(r"^([0-9]+|[A-Z])\.\s+(.*)$", re.S)
 
 
@@ -71,6 +75,16 @@ def build_html(note: Path, out: Path, args) -> None:
         return f"MERMAIDSLOT{len(diagrams) - 1}\n"
 
     body = IMG_RE.sub(stash, body)
+    shots = []
+
+    def stash_shot(m):
+        svg = (args.source_note or note).parent / m.group(2)
+        if not svg.exists():
+            sys.exit(f"{svg} missing")
+        shots.append((m.group(1), re.sub(r"<\?xml[^>]*\?>|<!--.*?-->", "", svg.read_text(), flags=re.S).strip()))
+        return f"SHOTSLOT{len(shots) - 1}\n"
+
+    body = SVG_RE.sub(stash_shot, body)
     frag = subprocess.run(["pandoc", "-f", "gfm", "-t", "html5", "--wrap=none"], input=body, text=True,
                           capture_output=True, check=True).stdout
     for i, (alt, src) in enumerate(diagrams):
@@ -78,6 +92,12 @@ def build_html(note: Path, out: Path, args) -> None:
             f"<p>MERMAIDSLOT{i}</p>",
             f'<figure class="diagram" aria-label="{html.escape(alt)}">'
             f'<pre class="mermaid">{html.escape(src.strip())}</pre></figure>',
+        )
+
+    for i, (alt, svg) in enumerate(shots):
+        frag = frag.replace(
+            f"<p>SHOTSLOT{i}</p>",
+            f'<figure class="shot" title="Click to enlarge">{svg}<figcaption>{html.escape(alt)}</figcaption></figure>',
         )
 
     toc = []
@@ -120,10 +140,12 @@ def build_html(note: Path, out: Path, args) -> None:
     if args.note_page:
         page = page.replace('<meta name="source-note"', f'{NOTE_META}\n<meta name="source-note"', 1)
         page = page.replace('<p class="stamp">', f'<p class="stamp">{NOTE_FLAG}</p>\n      <p class="stamp">', 1)
+    if shots:
+        page += SHOT_JS
     if args.hub:
         page = HUB_HEAD + page + (MERMAID if diagrams else "")
     out.write_text(page)
-    print(f"{out}  {stamp}  toc={len(toc)} diagrams={len(diagrams)}")
+    print(f"{out}  {stamp}  toc={len(toc)} diagrams={len(diagrams)} shots={len(shots)}")
 
 
 # Spark roles for the Google Docs import; Mackinac isn't a Google font, so Georgia stands in for display

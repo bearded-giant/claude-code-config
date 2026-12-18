@@ -176,6 +176,12 @@ td:first-child { font-weight: 600; color: var(--blue-deep); }
 td code { white-space: nowrap; overflow-wrap: normal; }
 .diagram { margin: 8px 0 28px; overflow-x: auto; }
 .diagram pre.mermaid { margin: 0; padding: 0; background: none; border: 0; }
+.shot { margin: 8px 0 28px; cursor: zoom-in; }
+.shot svg { display: block; width: 100%; height: auto; border-radius: 8px; }
+.shot figcaption { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.shot.open { position: fixed; inset: 0; z-index: 20; margin: 0; padding: 20px; overflow: auto; background: rgb(0 0 0 / 0.9); cursor: zoom-out; }
+.shot.open svg { width: max(100%, 1500px); }
+.shot.open figcaption { color: #ffffff; }
 @media (max-width: 860px) {
   .masthead { padding-block: 32px 28px; }
   .page { padding-block: 28px 64px; }
