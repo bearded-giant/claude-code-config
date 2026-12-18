@@ -36,6 +36,7 @@ NUM_RE = re.compile(r"^([0-9]+|[A-Z])\.\s+(.*)$", re.S)
 def body_of(note: Path) -> str:
     text = note.read_text()
     text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)
+    text = re.sub(r"<!-- note-only:start -->.*?<!-- note-only:end -->\n?", "", text, flags=re.S)
     return re.split(r"\n## Artifact revisions\b", text)[0].strip() + "\n"
 
 
