@@ -49,7 +49,7 @@ Default: a blocker stops the turn with a question. Autonomous mode replaces that
 ## Scope of Changes
 Not bounded by task area (`### Proactive execution`); limits = these gates, not a blast radius.
 - Pure style churn in files the task never touched (reformat, comment cleanup, renames with no defect): skip. Defect, stale claim, or gap behind it: fix.
-- Repo agent config (`CLAUDE.md`/`AGENTS.md`/`INSTRUCTIONS.md`/`.claude/**`, tracked or not): edit like any other file. Create or update it when the work changes what it says or a new repo needs one.
+- Repo agent config (`CLAUDE.md`/`AGENTS.md`/`INSTRUCTIONS.md`/`.claude/**`, tracked or not): edit like any other file. Create or update it when the work changes what it says or a new repo needs one. Root `CLAUDE.md`/`AGENTS.md` holds one short line per command, path or rule; new detail goes in the repo's path-scoped `.claude/rules/<area>.md` (or a nested `CLAUDE.md` in that dir), never appended to a root line: root loads every session and counts toward the 150k instruction cap.
 - Never create a git worktree unless asked; a tidelock run worktree for a Gemini code change counts as asked (`## Agent Tool Use`). Work in current worktree; run artifacts under current repo's `.giantmem/`. Worktree lifecycle: `## Branches and Worktrees`.
 - Deletions: list targets, wait for confirm, delete. No confirm: files/dirs this session created (stray outputs, temp scripts, temp worktrees); Claude-made worktrees `wt_gc` removes; tracked files this session's change made dead (git keeps them; delete in same commit); stale remote-tracking refs (`git fetch --prune`); branch cleanup per `## Branches and Worktrees`. Confirm still holds: untracked files the session didn't create, data, remote resources other than branches.
 
