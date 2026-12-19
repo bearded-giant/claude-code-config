@@ -6,7 +6,11 @@ Worktree-scoped command for the MR/PR lifecycle, GitLab or GitHub. One MR per lo
 
 Address open review threads on the worktree's MR. Loop: `/loop 5m /babysit [<worktree path> | <mr url>]`; it stops itself at READY (pipeline green, and on Greptile MRs, Greptile has reviewed the head, posting `@greptile review` itself, 5 rounds then it asks for 5 more) or BLOCKED (red pipeline, conflict, round cap declined, Greptile silent 15 min). A URL with no local worktree on its branch exits clean; babysit never clones or creates one.
 
-Resolves MR via `glab --source-branch=$BRANCH --state=opened`. Fetches unresolved discussions (`resolved=false`, author != self).
+Each tick polls first: `scripts/babysit_poll.py` fingerprints the MR/PR (state, draft, head sha, CI, threads and notes, Greptile summary, 15-minute age mark) with plain `glab`/`gh` calls before the model sees the prompt. Unchanged → the tick replies one `idle` line with no tool calls; every 6th idle tick runs a full check anyway. Changed → the model loads `config/babysit-procedure.md` and runs the full procedure.
+
+It runs on the session's model. A pinned model on a command that runs inside a long session rewrites the session's whole prompt cache on the next call each time the model switches, in both directions, so babysit pins none.
+
+The full run resolves the MR via `glab --source-branch=$BRANCH --state=opened`. Fetches unresolved discussions (`resolved=false`, author != self).
 
 Classifies + acts:
 
@@ -35,4 +39,4 @@ claude -p "/babysit"                          # one-shot, observe
 
 ## Files
 
-`commands/babysit.md` — stowed to `~/.claude/commands/`.
+`commands/babysit.md` (dispatcher: poll line plus idle/changed rules), `config/babysit-procedure.md` (full procedure), `scripts/babysit_poll.py` (fingerprint; state in `$TMPDIR/claude-babysit-poll/`; tests `scripts/test_babysit_poll.py`). All stowed under `~/.claude/`.

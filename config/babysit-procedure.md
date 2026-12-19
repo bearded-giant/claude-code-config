@@ -1,9 +1,4 @@
----
-description: Auto-address open review threads on the MR or PR for the CURRENT worktree branch, or the MR/PR at a given URL, GitLab or GitHub. Scoped to one MR — the one whose source branch == the worktree's branch. Idempotent — safe to /loop inside a worktree. Trigger phrases - "babysit this MR", "babysit this PR", "babysit <mr url>", "address review comments", "/babysit", or invoked via `/loop 5m /babysit`. Ends its own loop once the pipeline or checks are green and, on Greptile MRs, Greptile has reviewed the head; on `babysit-merge` repos it squash-merges the PR itself.
-argument-hint: "[worktree path | MR/PR url]"
-allowed-tools: Bash, Read, Edit, Write, Grep, Glob, Skill, ToolSearch, ScheduleWakeup, CronList, CronDelete
-model: sonnet
----
+Full `/babysit` run. `commands/babysit.md` polls first and loads this file only when the MR/PR changed, a sign-off is pending, or every 6th idle tick.
 
 Address open review comments on the MR or PR for **this** worktree's branch. "MR" below means either; `## Hosts` gives each call per host, and the steps name the GitLab form.
 
@@ -11,7 +6,7 @@ Address open review comments on the MR or PR for **this** worktree's branch. "MR
 
 This command is worktree-scoped by design. One loop handles exactly one MR — the one matching the current branch of its worktree.
 
-Argument: `$ARGUMENTS`, optional: a worktree path or an MR/PR URL. Empty → the session cwd.
+Argument: the arguments `/babysit` passed on, optional: a worktree path or an MR/PR URL. Empty → the session cwd.
 
 - Path → start every Bash call with `cd <path> &&`, so one session can loop several MRs across repos (`/loop 5m /babysit <path>` per MR).
 - URL (`https://<gitlab host>/<group/project>/-/merge_requests/<iid>`, `https://github.com/<o>/<r>/pull/<n>`) → resolve it to a worktree at the start of every run, then treat that worktree as the path:
@@ -137,7 +132,7 @@ gh api graphql -f query='{ repository(owner:"<o>", name:"<r>") { pullRequest(num
    ```
    python3 ~/.claude/hooks/request_attention.py --clear
    ```
-   Raise every run while something is pending: each `/loop` tick clears the flag on submit, and an unchanged reason does not re-notify. Step 9 owns the READY and BLOCKED signals and runs after this.
+   Raise every full run while something is pending; an unchanged reason does not re-notify. Idle ticks skip this step: `claude_tmux_state.sh submit` leaves the flag alone on a `/babysit` prompt, so it holds until a full run clears it or you type in the session. Step 9 owns the READY and BLOCKED signals and runs after this.
 
 8. **Pipeline check** — after final push, query:
    ```
