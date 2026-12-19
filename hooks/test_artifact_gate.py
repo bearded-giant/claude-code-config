@@ -144,6 +144,11 @@ def main():
         )
         assert "cannot read" in bash("art publish missing.html", cwd=d)
         assert bash(f"art publish {good} | tee out.md", cwd=d) == ""
+        assert "cannot read `$F`" in bash(f'F={nostamp}; art publish "$F" --title t')
+        assert "cannot read" in bash('art publish "$S/page.html" --slug s', cwd=d)
+        assert "cannot read" in bash('pnpm exec tsx scripts/import.ts "${PAGE}" slug')
+        assert bash(f'art publish {good} --title "$T" > "$OUT" 2>&1', cwd=d) == ""
+        assert bash(f'art publish {good} --slug=$SLUG --json 2>"$LOG"', cwd=d) == ""
 
         hub = "mcp__artifacts-hub__publish_artifact"
         assert call(hub, {"title": "t", "content": "<h1>X</h1><p>ok</p>"}) == ""

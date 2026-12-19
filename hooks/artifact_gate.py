@@ -104,8 +104,11 @@ def shell_pages(command, cwd):
             live = True
         elif live and skip:
             skip = False
-        elif live and tok in VALUE_FLAGS:
+        elif live and (tok in VALUE_FLAGS or (tok and set(tok) <= set("<>&") and set(tok) & set("<>"))):
             skip = True
+        elif live and "$" in tok and not tok.startswith("-"):
+            # a path held in a shell variable cannot be read here: refused, never passed unread
+            pages.append(Path(tok))
         elif live and tok.lower().endswith(PAGE_EXT):
             path = Path(tok).expanduser()
             pages.append(path if path.is_absolute() else Path(cwd or ".", path))
