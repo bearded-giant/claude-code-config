@@ -6,9 +6,9 @@ Worktree-scoped command for the MR/PR lifecycle, GitLab or GitHub. One MR per lo
 
 Address open review threads on the worktree's MR. Loop: `/loop 5m /babysit [<worktree path> | <mr url>]`; it stops itself at READY (pipeline green, and on Greptile MRs, Greptile has reviewed the head, posting `@greptile review` itself, 5 rounds then it asks for 5 more) or BLOCKED (red pipeline, conflict, round cap declined, Greptile silent 15 min). A URL with no local worktree on its branch exits clean; babysit never clones or creates one.
 
-Each tick polls first: `scripts/babysit_poll.py` fingerprints the MR/PR (state, draft, head sha, CI, threads and notes, Greptile summary, 15-minute age mark) with plain `glab`/`gh` calls before the model sees the prompt. Unchanged → the tick replies one `idle` line with no tool calls; every 6th idle tick runs a full check anyway. Changed → the model loads `config/babysit-procedure.md` and runs the full procedure.
+Each tick polls first: `scripts/babysit_poll.py` fingerprints the MR/PR (state, draft, head sha, CI, threads and notes, Greptile summary, 15-minute age mark) with plain `glab`/`gh` calls before the model sees the prompt. Unchanged → the tick replies one `idle` line with no tool calls; every 6th idle tick runs a full check anyway. Changed → the host spawns a Sonnet `general-purpose` subagent that reads `config/babysit-procedure.md` and runs the full procedure in a fresh context, from a brief the host writes (arguments, poll line, signed-off threads, session design decisions, Greptile cap answer). The host relays its output, stops the loop on `READY`, `MERGED`, `needs approval`, or `BLOCKED`, asks the Greptile cap question itself, and spawns no second subagent while one runs.
 
-It runs on the session's model. A pinned model on a command that runs inside a long session rewrites the session's whole prompt cache on the next call each time the model switches, in both directions, so babysit pins none.
+The host side runs on the session's model. A pinned model on a command that runs inside a long session rewrites the session's whole prompt cache on the next call each time the model switches, in both directions, so the command pins none; the cheaper model only runs inside the subagent's own context.
 
 The full run resolves the MR via `glab --source-branch=$BRANCH --state=opened`. Fetches unresolved discussions (`resolved=false`, author != self).
 
@@ -39,4 +39,4 @@ claude -p "/babysit"                          # one-shot, observe
 
 ## Files
 
-`commands/babysit.md` (dispatcher: poll line plus idle/changed rules), `config/babysit-procedure.md` (full procedure), `scripts/babysit_poll.py` (fingerprint; state in `$TMPDIR/claude-babysit-poll/`; tests `scripts/test_babysit_poll.py`). All stowed under `~/.claude/`.
+`commands/babysit.md` (dispatcher: poll line, idle/busy/full-run rules, loop stop), `config/babysit-procedure.md` (full procedure the subagent runs), `scripts/babysit_poll.py` (fingerprint; state in `$TMPDIR/claude-babysit-poll/`; tests `scripts/test_babysit_poll.py`). All stowed under `~/.claude/`.

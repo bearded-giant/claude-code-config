@@ -1,4 +1,4 @@
-Full `/babysit` run. `commands/babysit.md` polls first and loads this file only when the MR/PR changed, a sign-off is pending, or every 6th idle tick.
+Full `/babysit` run. You are a subagent: `commands/babysit.md` polls first and spawns you only when the MR/PR changed, a sign-off is pending, or every 6th idle tick. Its brief gives the arguments, the poll line, threads the user signed off in chat, design decisions from the session, and any Greptile cap answer. You never see the session itself. "Chat" below means your final output, which the dispatcher relays verbatim. The dispatcher owns AskUserQuestion and stopping the loop; you never call `AskUserQuestion`, `ScheduleWakeup`, `CronList`, or `CronDelete`.
 
 Address open review comments on the MR or PR for **this** worktree's branch. "MR" below means either; `## Hosts` gives each call per host, and the steps name the GitLab form.
 
@@ -68,18 +68,18 @@ gh api graphql -f query='{ repository(owner:"<o>", name:"<r>") { pullRequest(num
    ```
    Keep a thread if `system=false` (GitHub: always) AND it still requests a change (`resolved=false`, or a `resolvable=false` MR-level note that asks for one) AND its last non-system note author is someone other than you. Skip a thread whose last note is yours — you are mid-conversation, leave it. Exception: Greptile edits its `<!-- greptile_outside_diff -->` note in place on each re-review, so keep a thread whose first note is by `greptile` and has `updated_at` later than the `created_at` of your last note in that thread. Never keep notes carrying `<!-- greptile_summary -->` or `<!-- greptile_auto_approval_sha:` — they restate the inline threads; step 9 reads them.
 
-   **Deferred state** lives in `$(git rev-parse --git-dir)/babysit-<iid>.json`: `{discussion_id: {reason, plan, url}}`, plus reserved key `_greptile: {requested_sha, requested_at, rounds, cap}` (step 9; `cap` starts at 5 and grows by 5 each time the user asks for more). Skip any kept thread already in it unless the user signed it off in chat this session. Zero kept threads → skip to step 9.
+   **Deferred state** lives in `$(git rev-parse --git-dir)/babysit-<iid>.json`: `{discussion_id: {reason, plan, url}}`, plus reserved key `_greptile: {requested_sha, requested_at, rounds, cap}` (step 9; `cap` starts at 5 and grows by 5 each time the user asks for more). Skip any kept thread already in it unless the brief lists it as signed off. Zero kept threads → skip to step 9.
 
    **Never run the sign-off handshake through MR comments.** No `[babysit]` notes, no asking the user to reply on a thread. Deferrals go to the state file and to chat; the user signs off in chat.
 
 3. **Classify each kept thread** before touching code. Read the thread context (file path + line if present). Bucket into:
-   - `signed_off` — a deferred thread the user approved in chat (`signed off`, `do it`, or edits to the plan). Implement the plan as approved. Highest priority, overrides the buckets below; drop its state-file entry once pushed.
+   - `signed_off` — a deferred thread the brief lists as signed off, with any plan edits it carries. Implement the plan as approved. Highest priority, overrides the buckets below; drop its state-file entry once pushed.
    - `actionable_simple` — rename, typo, missing test case, obvious null check, dead code, lint-style nit. Safe to one-shot.
    - `actionable_complex` — design or refactor request. Split by how concrete the direction is:
      - **concrete direction** (reviewer named the target, e.g. "use request hooks for `internal_chat_api_bp`", "move to its own blueprint") → attempt it, scoped strictly to what was asked.
      - **ambiguous / open question** (e.g. "is this the right layer?", "should this live elsewhere?") → defer: state file + chat, with the open question and 1–3 options. No thread reply.
    - `informational` — "looks good", "nit just FYI", no requested change. Skip. On an `automerge 4/5 p2` repo a Greptile thread whose first note carries a P2 badge lands here too (step 9 Automerge repos).
-   - `contradicts_design` — the ask runs counter to a design decision or known reason established in **this session / branch work**. Do not implement. The thread still gets a one-line decline-with-reason reply (step 6.7). Only use this when a concrete established reason actually exists — never fabricate a rationale to dodge work; absent a real reason, fall back to `actionable_*`.
+   - `contradicts_design` — the ask runs counter to a design decision or known reason established in the brief's design decisions, the branch's commits, or the active feature's `decisions.md` / `design.md`. Do not implement. The thread still gets a one-line decline-with-reason reply (step 6.7). Only use this when a concrete established reason actually exists — never fabricate a rationale to dodge work; absent a real reason, fall back to `actionable_*`.
 
    Thread author `greptile` that you decline → also run the `greptile` skill's **rule** step; its proposal rides the state file + chat sign-off, never AskUserQuestion. After the final push, run its **sync** step once if the repo has `.greptile/`.
 
@@ -161,7 +161,7 @@ gh api graphql -f query='{ repository(owner:"<o>", name:"<r>") { pullRequest(num
    | BLOCKED | MR is Draft without `[babysit-ok]`, pipeline red on head, rebase conflict, push rejected, the user chose stop at the Greptile cap, `requested_sha == head` and `requested_at` > 15 min ago with no review | raise attention (step 7) with the reason, **stop loop** |
    | working | actionable threads left past the 5-thread cap | continue |
    | sign-off | deferred state-file threads remain | continue, slow cadence |
-   | greptile cap | the "greptile due" row below would fire and `_greptile.rounds >= _greptile.cap` (cap missing = 5) | AskUserQuestion once, in full sentences: `<repo>!<iid> has had <rounds> Greptile rounds; request 5 more or stop the loop?` with options "5 more rounds (Recommended)" and "Stop the loop". More → `cap += 5`, write the state file, continue with the "greptile due" row. Stop → BLOCKED with reason `greptile cap <rounds>` |
+   | greptile cap | the "greptile due" row below would fire and `_greptile.rounds >= _greptile.cap` (cap missing = 5) | brief says 5 more rounds → `cap += 5`, write the state file, continue with the "greptile due" row. Brief says stop → BLOCKED with reason `greptile cap <rounds>`. Otherwise end with tail `greptile cap <rounds>/<cap>`; the dispatcher asks the user and runs you again with the answer |
    | greptile due | greptile-aware, head != reviewed sha, head != `requested_sha`, and a summary note exists or the MR is 15+ min old | post via the `greptile` skill's **review** mode (babysit run = user authorization, no ask). Set `requested_sha=head`, `requested_at=now`, `rounds+=1`. Continue |
    | waiting | pipeline neither green nor red, `requested_sha == head` and not yet reviewed, or greptile-aware with no summary note on an MR under 15 min old (Greptile reviews on open) | continue |
    | greptile bar | `babysit-merge` repo, head == reviewed sha, score below 5, and what cost the point misses the Merge bar (an `automerge` repo: any score below 5; `automerge 4/5 p2`: below 4, or a P0/P1 finding) | fix the stated finding through steps 4-6 like a thread (a summary-only finding gets a `review:` commit with no reply or resolve), then next run's "greptile due" requests a fresh review; a finding babysit cannot fix is BLOCKED with the summary line as reason |
@@ -174,12 +174,7 @@ gh api graphql -f query='{ repository(owner:"<o>", name:"<r>") { pullRequest(num
 
    "Greptile due" fires while the pipeline runs, so review and CI overlap. A red pipeline from babysit's own push is already BLOCKED via step 8, so that is the only path that wastes a Greptile run.
 
-   **Stop loop** (deferred tools, load via ToolSearch first):
-   - dynamic `/loop /babysit` → `ScheduleWakeup` with `stop: true` instead of the next wakeup.
-   - interval `/loop <n> /babysit` → `CronList`, then `CronDelete` the job whose prompt is this run's invocation (`/babysit`, `/babysit <path>`, or `/babysit <url>`), never another path's or URL's job.
-   - one-shot `/babysit` → nothing to stop; report the state.
-
-   Dynamic loop cadence: working/greptile due/waiting → 300s; sign-off → 1800s.
+   **Stop loop**: end your output with that tail (`READY`, `MERGED`, `needs approval`, `BLOCKED: <reason>`); the dispatcher stops the loop from it.
 
 ## Safety rails
 
@@ -193,13 +188,13 @@ gh api graphql -f query='{ repository(owner:"<o>", name:"<r>") { pullRequest(num
 
 ## Output
 
-Single line:
+Your final message is this block and nothing else. First line:
 ```
 remi!1234 (feat-xyz): 2 addressed, 1 declined (design), 1 needs sign-off, pipeline green, greptile requested (round 2/5) → waiting
 ```
 GitHub refs read `frost#25117`; a twin run names the PR. `READY`, `MERGED` and `BLOCKED` lines are followed by the MR `web_url` on its own line, last in the message.
 Drop any zero-count segment (`declined`, `needs sign-off`, `tasks <n> closed`). Greptile segment: `greptile requested (round n/<cap>)` | `greptile pending` | `greptile <score>/5[, approved]`; omit when not greptile-aware. Tail is the step 9 state (`working`, `sign-off`, `waiting`, `READY`, `MERGED`, `BLOCKED: <reason>`).
-Below it, one numbered entry per deferred thread: URL, why it was deferred, the plan or open question with options. The user signs off in chat by number (`signed off 1`, or plan edits); the next run picks it up as `signed_off`.
+Below it, one numbered entry per deferred thread: URL, why it was deferred, the plan or open question with options. The user signs off in chat by number (`signed off 1`, or plan edits); the dispatcher passes it to the next run's brief.
 
 ## Failure modes — exit clean, never error
 

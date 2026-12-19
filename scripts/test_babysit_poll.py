@@ -27,8 +27,8 @@ mod.targets = fake_targets
 mod.gitlab = lambda *_: ("remi!7", dict(mr))
 
 
-def tick(target="t1", max_idle=3):
-    return mod.poll(target, max_idle, STATE)
+def tick(target="t1", max_idle=3, repeat_window=0):
+    return mod.poll(target, max_idle, STATE, repeat_window)
 
 
 def test_first_poll_is_changed_then_idle():
@@ -94,3 +94,9 @@ def test_url_targets():
 
 def test_paginated_json():
     assert mod.json_pages('[{"a":1}]\n[{"b":2}]') == [{"a": 1}, {"b": 2}]
+
+
+def test_repeat_poll_keeps_change():
+    assert tick("rep", repeat_window=60) == "changed remi!7: first poll"
+    assert tick("rep", repeat_window=60) == "changed remi!7: first poll"
+    assert tick("rep").startswith("idle remi!7")

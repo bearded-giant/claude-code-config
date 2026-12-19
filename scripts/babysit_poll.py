@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 STATE_DIR = Path(os.environ.get("TMPDIR", "/tmp")) / "claude-babysit-poll"
 MAX_IDLE = 6
+REPEAT_WINDOW = 60
 AGE_MARK = 15 * 60
 BASE_BRANCHES = {"main", "master", "stage", ""}
 
@@ -200,9 +201,23 @@ def describe(key: str, old, new) -> str:
     return f"{key} {old}->{new}"
 
 
-def poll(target: str, max_idle: int, state_dir: Path = STATE_DIR) -> str:
+def poll(
+    target: str,
+    max_idle: int,
+    state_dir: Path = STATE_DIR,
+    repeat_window: float = REPEAT_WINDOW,
+) -> str:
     key = hashlib.sha1((target or os.getcwd()).encode()).hexdigest()[:16]
     state_file = state_dir / f"{key}.json"
+    try:
+        prev = json.loads(state_file.read_text())
+    except (OSError, ValueError):
+        prev = {}
+    # a second poll in the same tick must not swallow the change the first one saw
+    if prev.get("line", "").startswith("changed") and (
+        time.time() - prev.get("ts", 0) < repeat_window
+    ):
+        return prev["line"]
     try:
         found, fp = targets(target)
         refs = []
@@ -212,10 +227,6 @@ def poll(target: str, max_idle: int, state_dir: Path = STATE_DIR) -> str:
             fp.update({f"{ref} {k}": v for k, v in parts.items()})
     except Exception as e:  # noqa: BLE001 - any poll failure means a full run
         return f"changed {target or 'cwd'}: poll failed ({e})"
-    try:
-        prev = json.loads(state_file.read_text())
-    except (OSError, ValueError):
-        prev = {}
     old = prev.get("fp", {})
     diff = sorted(k for k in fp.keys() | old.keys() if fp.get(k) != old.get(k))
     idle = prev.get("idle", 0) + 1
@@ -236,7 +247,7 @@ def poll(target: str, max_idle: int, state_dir: Path = STATE_DIR) -> str:
             f"idle {label}: no change since {state['since']} (tick {idle}/{max_idle})"
         )
     state_dir.mkdir(parents=True, exist_ok=True)
-    state_file.write_text(json.dumps(state))
+    state_file.write_text(json.dumps({**state, "line": line, "ts": time.time()}))
     return line
 
 
