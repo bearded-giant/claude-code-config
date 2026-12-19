@@ -45,6 +45,35 @@ def test_ci_change_names_transition():
         mr["ci"] = "running"
 
 
+def test_conflict_with_target_names_transition():
+    tick("conflict")
+    mr["conflict"] = True
+    try:
+        assert tick("conflict") == "changed remi!7: remi!7 conflict None->True"
+    finally:
+        del mr["conflict"]
+
+
+def test_github_reads_conflict_from_mergeable():
+    def pr(mergeable):
+        node = {
+            "number": 402, "state": "OPEN", "isDraft": False, "headRefOid": "4b50f806d6aa",
+            "createdAt": "2026-12-19T14:50:16Z", "reviewDecision": "", "body": "b", "mergeable": mergeable,
+            "reviews": {"nodes": []}, "comments": {"nodes": []}, "reviewThreads": {"nodes": []},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "PENDING"}}}]},
+        }
+        return '{"data":{"repository":{"pullRequest":' + __import__("json").dumps(node) + "}}}"
+
+    real = mod.run
+    try:
+        for mergeable, conflict in (("CONFLICTING", True), ("MERGEABLE", False), ("UNKNOWN", False)):
+            mod.run = lambda *_a, m=mergeable, **_k: pr(m)
+            ref, fp = mod.github("o", "r", 402, None)
+            assert ref == "r#402" and fp["conflict"] is conflict
+    finally:
+        mod.run = real
+
+
 def test_thread_digest_change_names_key_only():
     tick("thr")
     mr["threads"] = "bbbbbbbbbbbb"

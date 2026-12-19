@@ -36,7 +36,7 @@ Argument: the arguments `/babysit` passed on, optional: a worktree path or an MR
 | reply on a thread | `glab api -X POST ".../discussions/<discussion_id>/notes" -F body=@<file>` | review thread: `gh api -X POST repos/<o>/<r>/pulls/<n>/comments/<databaseId>/replies -F body=@<file>`; PR-level comment: `gh pr comment <n> --body-file <file>` |
 | resolve a thread | `glab api -X PUT ".../discussions/<discussion_id>" -f resolved=true` | `gh api graphql -f query='mutation { resolveReviewThread(input:{threadId:"<id>"}) { thread { isResolved } } }'` |
 | CI on head | `glab api "projects/<project_id>/pipelines?ref=$BRANCH&order_by=updated_at&per_page=1"`, `head_pipeline.status` | `gh pr checks <n> --json name,state,bucket` (buckets `pass`, `fail`, `pending`, `skipping`, `cancel`) |
-| head + merge state | `glab api "projects/<project_id>/merge_requests/<iid>"` → `sha`, `draft`, `blocking_discussions_resolved` | `gh pr view <n> --json headRefOid,isDraft,mergeStateStatus,reviewDecision,body,reviews` |
+| head + merge state | `glab api "projects/<project_id>/merge_requests/<iid>"` → `sha`, `draft`, `blocking_discussions_resolved`, `has_conflicts`, `target_branch` | `gh pr view <n> --json headRefOid,isDraft,mergeable,mergeStateStatus,reviewDecision,body,reviews,baseRefName` (`mergeable` `CONFLICTING` = conflicts with the base; `UNKNOWN` while GitHub recomputes, so read it again) |
 | Greptile summary | note carrying `<!-- greptile_summary -->` | the PR `body` (skio-org/frost) or an issue comment by the bot (RechargePayments repos); read both, same markers |
 | Greptile author | `author.username == "greptile"` | `author.login == "greptile-apps"` (GraphQL), `user.login == "greptile-apps[bot]"` (REST) |
 | re-review request | `greptile` skill review mode (`@greptile review`) | same skill (`@greptileai review`) |
@@ -89,6 +89,8 @@ gh api graphql -f query='{ repository(owner:"<o>", name:"<r>") { pullRequest(num
    git pull --rebase --no-edit
    ```
    On conflict → abort rebase, report `rebase conflict — manual fixup needed` in chat, raise attention (step 7), exit clean.
+
+   Then the target: when the MR conflicts with the branch it merges into (GitLab `has_conflicts` true; GitHub `mergeable` `CONFLICTING`, the "head + merge state" row), merge it in: `git fetch origin <target> && git merge --no-edit origin/<target>`. Merge, never rebase: the branch is pushed, and a rebase needs a force push. Resolve a conflicted hunk only when both sides added separate content the result keeps whole (two new entries in a list or a registry, two new sentences in one doc paragraph), and rebuild a generated file with the repo's own generator instead of merging its text. Any other hunk → `git merge --abort`, report `conflicts with <target>: <files>` in chat, raise attention (step 7), and step 9 is BLOCKED. After a merge, run the repo's gate (its CLAUDE.md typecheck and tests, scoped to the files the merge touched, plus any generator check) and push; a failing gate → `git reset --hard ORIG_HEAD` (the merge was this run's own, nothing pushed), BLOCKED with the failure. The pushed merge is a new head, so step 9's "greptile due" row asks Greptile again.
 
 5. **Plan-gate** each concrete `actionable_complex` thread before editing (`actionable_simple` and `signed_off` skip the gate):
    1. Write a 2–4 step plan from the reviewer's stated direction.
@@ -158,7 +160,7 @@ gh api graphql -f query='{ repository(owner:"<o>", name:"<r>") { pullRequest(num
 
    | State | Condition | Action |
    |---|---|---|
-   | BLOCKED | MR is Draft without `[babysit-ok]`, pipeline red on head, rebase conflict, push rejected, the user chose stop at the Greptile cap, `requested_sha == head` and `requested_at` > 15 min ago with no review | raise attention (step 7) with the reason, **stop loop** |
+   | BLOCKED | MR is Draft without `[babysit-ok]`, pipeline red on head, rebase conflict, a conflict with the target this run did not resolve (step 4), push rejected, the user chose stop at the Greptile cap, `requested_sha == head` and `requested_at` > 15 min ago with no review | raise attention (step 7) with the reason, **stop loop** |
    | working | actionable threads left past the 5-thread cap | continue |
    | sign-off | deferred state-file threads remain | continue, slow cadence |
    | greptile cap | the "greptile due" row below would fire and `_greptile.rounds >= _greptile.cap` (cap missing = 5) | brief says 5 more rounds → `cap += 5`, write the state file, continue with the "greptile due" row. Brief says stop → BLOCKED with reason `greptile cap <rounds>`. Otherwise end with tail `greptile cap <rounds>/<cap>`; the dispatcher asks the user and runs you again with the answer |

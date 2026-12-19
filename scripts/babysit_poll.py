@@ -23,7 +23,7 @@ GH_URL = re.compile(r"https?://github\.com/([^/]+)/([^/]+)/pull/(\d+)")
 REMOTE = re.compile(r"(?:\w+://)?(?:[^@/]+@)?([^:/]+)(?::\d+)?[:/](.+?)(?:\.git)?/?$")
 
 GH_FIELDS = (
-    "number state isDraft headRefOid createdAt reviewDecision body"
+    "number state isDraft headRefOid createdAt reviewDecision body mergeable"
     " reviews(last:50){nodes{id state}}"
     " comments(last:100){nodes{id updatedAt}}"
     " reviewThreads(first:100){nodes{id isResolved comments(last:1){nodes{id updatedAt}}}}"
@@ -143,6 +143,7 @@ def gitlab(host: str, project: str, iid: int | None, branch: str | None):
         "draft": mr.get("draft"),
         "sha": (mr.get("sha") or "")[:10],
         "ci": (mr.get("head_pipeline") or {}).get("status"),
+        "conflict": bool(mr.get("has_conflicts")),
         "babysit_ok": "[babysit-ok]" in (mr.get("description") or ""),
         "aged": aged(mr["created_at"]),
         "threads": digest(threads),
@@ -188,6 +189,8 @@ def github(owner: str, repo: str, number: int | None, branch: str | None):
         "draft": pr["isDraft"],
         "sha": pr["headRefOid"][:10],
         "ci": rollup.get("state"),
+        # UNKNOWN while GitHub recomputes after a push reads as no conflict, so it never flips the fingerprint on its own
+        "conflict": pr.get("mergeable") == "CONFLICTING",
         "review": pr.get("reviewDecision"),
         "aged": aged(pr["createdAt"]),
         "body": digest(pr.get("body") or ""),
