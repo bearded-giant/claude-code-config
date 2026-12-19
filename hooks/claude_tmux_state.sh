@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # bash, not dispatch.py: PostToolUse runs this on every tool call and a python spawn costs ~40ms
-cat >/dev/null
+in=$(cat)
 [[ -n "${TMUX_PANE:-}" ]] || exit 0
 # nested non-interactive claude (statusline's `claude mcp list`, claude -p) inherits TMUX_PANE; its SessionEnd would wipe the parent pane
 [[ "${CLAUDE_CODE_ENTRYPOINT:-cli}" == sdk* ]] && exit 0
@@ -22,8 +22,12 @@ off)
 		set-option "${t[@]}" -u @claude_provider \; set-option "${t[@]}" -u @claude_session_id
 	;;
 submit)
-	# a /loop tick submits too, so babysit re-raises attention on every run while something is pending
-	tmux set-option "${t[@]}" -u @claude_attention \; set-option "${t[@]}" @claude_agents 0 \; \
+	# a /babysit loop tick is not you typing: its idle ticks skip step 7, so the flag its last full run set must survive
+	case $in in
+	*'"prompt":"/babysit'* | *'"prompt": "/babysit'*) ;;
+	*) tmux set-option "${t[@]}" -u @claude_attention ;;
+	esac
+	tmux set-option "${t[@]}" @claude_agents 0 \; \
 		set-option "${t[@]}" @claude_state busy \; set-option "${t[@]}" @claude_state_at "$(date +%s)"
 	set_meta
 	;;
