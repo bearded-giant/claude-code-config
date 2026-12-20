@@ -221,7 +221,7 @@ def servers(roots, settings, claude):
                 entry = {"url": url}
                 if spec.get("headers"):
                     entry["http_headers"] = spec["headers"]
-                # claude's pinned oauth client never lists codex's per-login 127.0.0.1 callback path, so codex self-registers
+                # claude's pinned oauth client never lists codex's 127.0.0.1/callback/<id> redirect, so codex self-registers
             elif spec.get("command"):
                 entry = {
                     key: spec[key]
