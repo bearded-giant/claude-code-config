@@ -152,10 +152,7 @@ def test_projection_and_resync(tmp_path):
     assert "env" not in footer and "VAULT_TOKEN" not in footer["env_vars"]
     assert config["mcp_servers"]["mine"]["command"] == "my-server"
     assert config["mcp_servers"]["http"]["http_headers"]["X-Test"] == "local-only"
-    assert config["mcp_servers"]["http"]["oauth"] == {
-        "client_id": "test",
-        "callback_port": 1234,
-    }
+    assert "oauth" not in config["mcp_servers"]["http"]
     assert config["mcp_servers"]["stdio"]["env"] == {"A": "B"}
     assert set(config["mcp_servers"]) == {"mine", "http", "stdio", mod.STATUS_SERVER}
     assert (home / "config.toml.sync.bak").read_text() == original
