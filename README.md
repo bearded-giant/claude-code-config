@@ -139,7 +139,11 @@ Edit the Claude sources here. The trusted Codex SessionStart hook refreshes the 
 | Agents | `~/.codex/agents/*.toml` inherits the Codex model and permissions. Gemini proxies, Claude-only handoff, JS swarm, artifact and account-switching workflows are omitted. Scheduled loops require a scheduler. |
 | Settings and MCP | `~/.codex/config.toml` defaults to `model_context_window = 872000` and `model_auto_compact_token_limit = 784800`. Sync also adds the footer, bell, tips, instruction budget and stdio/HTTP servers. Existing values, model choice, sandbox, approvals and trust stay local. No Claude credentials are read from the keychain. Keep machine-specific MCP settings and backups private. |
 | Hooks | `~/.codex/hooks.json` runs `hooks/codex_adapter.py` for context, guards, tasks, stop checks and pane state. See [hook coverage](hooks/README.md#codex_adapterpy). |
-| Status line | The `claude-code-statusline` stdio MCP server renders `hooks/statusline.js` using Codex model, context and rate limits. If you already have a footer, select **Claude Code Config** under `/statusline`. In tmux, white identifies Codex, blue Antigravity and orange Claude. Red still means attention. |
+| Status line | The `claude-code-statusline` MCP server uses the shared `hooks/statusline.js` layout. Pick **Claude Code Config** in `/statusline` if you already have a footer. In tmux, white identifies Codex, blue Antigravity and orange Claude. Red means attention. |
+
+The first row shows the model, reasoning effort, working directory, Git branch and remaining context. Codex shows quota gauges and reset times when it supplies rate limits. Otherwise the footer shows context tokens used against the window size. The second row includes cumulative input and output tokens, credits and cost when reported.
+
+Re-auth warnings stay on the first row so they survive a one-row footer. A red `✗` means the check failed. A dim `~` means the check could not reach the service. The provider forwards CLI configuration paths and Vault connection settings for gcloud, ADC, GitLab, GitHub and Vault checks. The footer runs independently of hook approval and skips Claude account switching.
 
 Only generated links and files are pruned. Runtime files get a private `.sync.bak` before a merge. Editing a generated TOML value makes it a local override. Remove its line to resume syncing that setting. With a custom `CODEX_HOME`, skills default to its `skills/` directory. Use `--skills-dir` to select a different destination.
 

@@ -142,6 +142,14 @@ def test_projection_and_resync(tmp_path):
     assert config["tui"]["notification_method"] == "bel"
     assert config["tui"]["notifications"] is False
     assert config["tui"]["status_line_provider"]["server"] == mod.STATUS_SERVER
+    footer = config["mcp_servers"][mod.STATUS_SERVER]
+    assert {
+        "CLOUDSDK_PYTHON",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "VAULT_ADDR",
+        "XDG_CONFIG_HOME",
+    } <= set(footer["env_vars"])
+    assert "env" not in footer and "VAULT_TOKEN" not in footer["env_vars"]
     assert config["mcp_servers"]["mine"]["command"] == "my-server"
     assert config["mcp_servers"]["http"]["http_headers"]["X-Test"] == "local-only"
     assert config["mcp_servers"]["http"]["oauth"] == {

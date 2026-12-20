@@ -276,7 +276,22 @@ def merge_toml(text, settings, mcps, repo, size):
         mcps[STATUS_SERVER] = {
             "command": shutil.which("node") or "node",
             "args": [str(repo / "hooks/codex_statusline.js")],
-            "env_vars": ["TMUX", "TMUX_PANE", "COLUMNS"],
+            "env_vars": [
+                "TMUX",
+                "TMUX_PANE",
+                "COLUMNS",
+                "XDG_CONFIG_HOME",
+                "CLOUDSDK_CONFIG",
+                "CLOUDSDK_PYTHON",
+                "CLOUDSDK_ACTIVE_CONFIG_NAME",
+                "GOOGLE_APPLICATION_CREDENTIALS",
+                "GH_CONFIG_DIR",
+                "GLAB_CONFIG_DIR",
+                "VAULT_ADDR",
+                "VAULT_NAMESPACE",
+                "VAULT_CACERT",
+                "VAULT_CAPATH",
+            ],
         }
         tui["status_line"] = [
             "model-with-reasoning",

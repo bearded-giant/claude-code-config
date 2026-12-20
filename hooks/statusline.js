@@ -658,6 +658,20 @@ function saveState(sessionId, state) {
   } catch (e) {}
 }
 
+function tokenCount(n) {
+  if (n < 1000) return String(n);
+  const [scale, unit] = n >= 1000000 ? [1000000, 'm'] : [1000, 'k'];
+  return Number((n / scale).toPrecision(3)) + unit;
+}
+
+function codexContextTokens(context) {
+  const { used_tokens: used, context_window_size: size } = context || {};
+  if (used == null && !size) return [];
+  const text = used == null ? `ctx:${tokenCount(size)}`
+    : size ? `${tokenCount(used)}/${tokenCount(size)}` : `${tokenCount(used)} tok`;
+  return [`${CYAN}${text}${RST}`];
+}
+
 function agyQuotaGauges(quota, compact, now = Date.now() / 1000) {
   if (!quota || typeof quota !== 'object') return [];
   const countdown = compact ? () => '' : fmtCountdown;
@@ -1097,7 +1111,8 @@ function fmtMr(mr) {
 // --- line fitting (pure: width + prebuilt segments in, strings out) ---
 
 function buildLine1(seg, p, u, bare) {
-  return `${bare ? '' : seg.acctPart + seg.modelPart}${DIM}${p}${RST}${seg.branchPart}${seg.ctx ? ` │${seg.ctx}` : ''}` +
+  const prefix = bare ? '' : seg.acctPart + seg.modelPart;
+  return `${prefix}${seg.authPart || ''}${DIM}${p}${RST}${seg.branchPart}${seg.ctx ? ` │${seg.ctx}` : ''}` +
     u.map(s => ` │ ${s}`).join('');
 }
 
@@ -1203,13 +1218,22 @@ function renderTick(data) {
       orgId = (account && account.uuid) || '';
     }
 
-    const width = termWidth(data) - 1;
+    const width = Math.max(1, termWidth(data) - (codex ? 4 : 1));
+    const singleLine = cfg.style === 'minimal' || !cfg.line2;
+    // inline codex can clip the entire second row while shortcut hints are visible
+    const auth = cfg.preflight && (codex || !singleLine) ? fmtPreflight(preflightStatus()) : '';
+    const usage = compact => {
+      if (!external) return usageGauges(compact, cfg.models, orgId);
+      const gauges = agyQuotaGauges(data.quota, compact);
+      return codex && !gauges.length ? codexContextTokens(data.context_window) : gauges;
+    };
     const seg = {
       acctPart, modelPart, branchPart, ctx,
+      authPart: codex && auth ? `${auth} ${DIM}│${RST} ` : '',
       displayPath,
       shortPath: pathParts[pathParts.length - 1] || displayPath,
-      usage: external ? agyQuotaGauges(data.quota, false) : usageGauges(false, cfg.models, orgId),
-      usageCompact: external ? agyQuotaGauges(data.quota, true) : usageGauges(true, cfg.models, orgId),
+      usage: usage(false),
+      usageCompact: usage(true),
     };
     const fit = fitLine1(width, seg);
     let line1 = fit.line1;
@@ -1218,7 +1242,7 @@ function renderTick(data) {
     syncPaneState(data, transcript);
 
     // minimal: one line only \u2014 keep usage on it, nothing else can carry it
-    if (cfg.style === 'minimal' || !cfg.line2) {
+    if (singleLine) {
       writeSnapshot(sessionId, data, [fitLine1(SNAPSHOT_WIDTH, seg).line1]);
       return fitSolo(width, seg, fit);
     }
@@ -1229,6 +1253,14 @@ function renderTick(data) {
 
     if (cfg.duration && cost.total_duration_ms) {
       parts.push(`${DIM}${fmtDuration(cost.total_duration_ms)}${RST}`);
+    }
+
+    if (codex) {
+      const counts = [];
+      if (cost.input_tokens != null) counts.push(`in:${tokenCount(cost.input_tokens)}`);
+      if (cost.output_tokens != null) counts.push(`out:${tokenCount(cost.output_tokens)}`);
+      if (counts.length) parts.push(`${DIM}${counts.join(' ')}${RST}`);
+      if (cost.total_credits > 0) parts.push(`${DIM}${cost.total_credits} credits${RST}`);
     }
 
     if (external && cost.total_usd > 0) {
@@ -1284,17 +1316,14 @@ function renderTick(data) {
       const mcpStr = fmtMcp(mcpStatus(data.workspace?.project_dir || dir));
       if (mcpStr) parts.push(mcpStr);
     }
-    if (cfg.preflight) {
-      const authStr = fmtPreflight(preflightStatus());
-      if (authStr) parts.push(authStr);
-    }
+    if (!codex && auth) parts.push(auth);
 
     const sep = ` ${DIM}\u2502${RST} `;
     let line2 = parts.join(sep);
 
     // persist line 2 so it survives ticks with missing data; keyed by session
     // so concurrent sessions never render each other's stats
-    if (sessionId) {
+    if (sessionId && !codex) {
       const line2Cache = path.join(STATE_DIR, `line2-cache-${sessionId}.txt`);
       if (line2) {
         try { fs.mkdirSync(STATE_DIR, { recursive: true }); fs.writeFileSync(line2Cache, line2); } catch (e) {}
