@@ -385,11 +385,11 @@
     "neon-postgres@neon": [
       {
         "scope": "user",
-        "installPath": "/Users/bryan/.claude/plugins/cache/neon/neon-postgres/3.1.2",
-        "version": "3.1.2",
+        "installPath": "/Users/bryan/.claude/plugins/cache/neon/neon-postgres/3.1.5",
+        "version": "3.1.5",
         "installedAt": "2026-12-01T14:38:28.943Z",
-        "lastUpdated": "2026-12-12T11:48:21.778Z",
-        "gitCommitSha": "974866428f5ac6b479f35e6e8f876a067ae991b9",
+        "lastUpdated": "2026-12-17T21:03:02.169Z",
+        "gitCommitSha": "9e3493325f5a71b48ae74c11ecf0eb42700acbb9",
         "entryDeclarations": {
           "strict": true,
           "relativeSource": "./plugins/neon-postgres"
@@ -408,6 +408,21 @@
           "strict": true,
           "sourceIsExternal": true
         }
+      }
+    ],
+    "notion@anthropic-plugin-directory": [
+      {
+        "scope": "user",
+        "installPath": "/Users/bryan/.claude/plugins/cache/anthropic-plugin-directory/notion/0.1.1-b843b2850319",
+        "version": "0.1.1-b843b2850319",
+        "installedAt": "2026-12-19T21:31:08.678Z",
+        "lastUpdated": "2026-12-19T21:31:08.678Z",
+        "gitCommitSha": "b843b2850319cfa1ce03a7e1d4743448cd80e4e2",
+        "entryDeclarations": {
+          "strict": true,
+          "sourceIsExternal": true
+        },
+        "directoryRepositoryKey": "github.com/makenotion/claude-code-notion-plugin#"
       }
     ]
   }
