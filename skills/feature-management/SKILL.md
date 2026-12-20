@@ -229,7 +229,7 @@ One markdown file holds a session's work list. No doit repo list, no doit MCP. d
 | `(me: daily <id>)` | waits on an action only the user can do; `<id>` is what `owe.py add` printed |
 | `(decide: <doc path>)` | waits on a decision the user deferred; that doc's `## Open Questions for User` holds it |
 
-- Order is file order: the first open line is next. The tmux chip shows it and `/burn` takes it. To change priority, move the line; its handle stays.
+- Order is file order: the first open line is next. `/burn` takes it. To change priority, move the line; its handle stays.
 
 ### When a line is written
 

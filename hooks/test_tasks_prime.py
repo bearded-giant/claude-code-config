@@ -449,10 +449,10 @@ def resolver_cases():
         out = cli("--init", "--cwd", plain, check=False)
         assert out.returncode == 1 and "not a git repo" in out.stderr, out
         assert not os.path.exists(os.path.join(plain, ".giantmem"))
-        stamp_cases(repo, solo, tmp)
+        stamp_cases(repo, tmp)
 
 
-def stamp_cases(repo, tasks, tmp):
+def stamp_cases(repo, tmp):
     calls = []
     real_run = subprocess.run
 
@@ -473,7 +473,6 @@ def stamp_cases(repo, tasks, tmp):
     try:
         mod.stamp_pane()
         assert not calls, calls
-        mod.stamp_pane(None, tasks)
         run_main(json.dumps({"session_id": "sid"}))
     finally:
         subprocess.run = real_run
@@ -483,20 +482,11 @@ def stamp_cases(repo, tasks, tmp):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-    assert calls[0] == [
-        "tmux",
-        "set-option",
-        "-wq",
-        "-t",
-        "%9",
-        "@tasks_file",
-        str(tasks),
-    ]
-    stamp = next(c for c in calls[1:] if "set-option" in c)
+    stamp = next(c for c in calls if "set-option" in c)
     assert stamp == [
         "tmux", "set-option", "-pq", "-t", "%9", "@claude_session_id", "sid",
-        ";", "set-option", "-wq", "-t", "%9", "@tasks_file", str(tasks),
     ], stamp  # fmt: skip
+    assert not any("@tasks_file" in c for c in calls), calls
     assert not any("@doit-pane-list" in c for c in calls), calls
 
 

@@ -95,22 +95,12 @@ def interactive() -> bool:
     return not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli").startswith("sdk")
 
 
-def stamp_pane(session_id=None, tasks_path=None) -> None:
+def stamp_pane(session_id=None) -> None:
     pane = os.environ.get("TMUX_PANE")
-    if not os.environ.get("TMUX") or not pane:
+    if not os.environ.get("TMUX") or not pane or not session_id:
         return
-    opts = []
     # the devbox daemon's restart resumes the pane's transcript by this id
-    if session_id:
-        opts.append(["set-option", "-pq", "-t", pane, "@claude_session_id", session_id])
-    # set while the file is missing too: the chip tests for it
-    if tasks_path:
-        opts.append(["set-option", "-wq", "-t", pane, "@tasks_file", str(tasks_path)])
-    if not opts:
-        return
-    cmd = ["tmux", *opts[0]]
-    for opt in opts[1:]:
-        cmd += [";", *opt]
+    cmd = ["tmux", "set-option", "-pq", "-t", pane, "@claude_session_id", session_id]
     with contextlib.suppress(OSError, subprocess.SubprocessError):
         subprocess.run(cmd, capture_output=True, timeout=2, check=False)
 
@@ -417,7 +407,7 @@ def ready_handoffs(root: str, feat):
 
 def repo_label(root: str) -> str:
     words = project(root).removeprefix(ORG_PREFIX).split("-")
-    # the tmux chip shows the whole name, so shed trailing words rather than cut mid-word
+    # labels read whole, so shed trailing words rather than cut mid-word
     while len(words) > 1 and len("-".join(words)) > MAX_LIST_NAME:
         words.pop()
     name = "-".join(words)[:MAX_LIST_NAME].rstrip("-")
@@ -486,7 +476,7 @@ def main() -> None:
     )
     window = tmux_window() or "none"
     if interactive():
-        stamp_pane(session_id, path)
+        stamp_pane(session_id)
     lines = ["<system-reminder>", "tasks (the session work list; one file per scope):"]
     if path is None:
         lines.append("  file: none (not a git repo)")
