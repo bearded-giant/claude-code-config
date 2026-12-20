@@ -30,7 +30,7 @@ Gather first, in parallel, using the same sources as `/feature-next` Gather step
 1. **Git**, for every repo touched this session: cwd, any repo edited or named this session, and the repos of paired sessions.
    - `git status --short`, `git log @{u}.. --oneline`, branch, HEAD sha
    - open MRs: state, pipeline, unresolved threads. Include MRs this session opened on other repos: `giantmem mr list --project <repo>` (the `/feature-next` gather already runs it)
-   - Uncommitted or unpushed work: tested → commit and push it. Untested, or another live session's → a gap, left as is.
+   - Uncommitted or unpushed work from this session: tested → commit and push it; untested → a gap, left as is. Dirty or untracked files this session did not create or touch (another live session, external tooling) → leave untouched; not a gap and does not block `safe to exit`.
    - Branch cleanup per CLAUDE.md `## Branches and Worktrees`: run `wt_gc` (Claude-made worktrees whose MR/PR merged or feature closed, kept while an open feature has tasks left), then delete branches of MRs/PRs merged or closed as unneeded, then the merged-branch sweep. List what went under `Fixed`.
    - Links: every MR/PR this session opened (`giantmem mr list --project <repo>`) and every dashboard, artifact, or ticket it created, with URL.
 2. **tasks**:
@@ -81,7 +81,7 @@ The links close the output, one per line, after `safe to exit`. Omit the block w
 On the devbox (`DISCORD_DAEMON_TOKEN` set) with a handoff written, the handoff's `## Paste prompt` follows `safe to exit` (before the links) as a fenced block, verbatim. The user may be on Discord with no vault in reach: `!clear` in the thread, then pasting that block, starts the next session there.
 
 `safe to exit: yes` requires all of these:
-- no uncommitted or unpushed work the user hasn't waived
+- no uncommitted or unpushed work from this session the user hasn't waived (pre-existing or other-session dirty files do not block)
 - the handoff is written, or nothing is open
 - the tasks file matches reality
 - no doc or published artifact the session made wrong is left stale
