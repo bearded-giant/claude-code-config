@@ -41,6 +41,6 @@ ai-platform|platform|agent-api|front door,/Users/bryan/dev/ai/ai-platform-wt,mer
 gong-mcp|gong,/Users/bryan/dev/ai/gong-mcp,
 recharge-google-oauth|google-oauth,/Users/bryan/dev/python/recharge-google-oauth,
 tidelock,/Users/bryan/dev/ai/tidelock,
-ai-reports|slayer,/Users/bryan/dev/ai/ai-reports-wt,merge: github; babysit-merge; automerge
+ai-reports|slayer|haku|hauk,/Users/bryan/dev/ai/ai-reports-wt,merge: github; babysit-merge; automerge
 doit-web|doit web,/Users/bryan/dev/javascript/doit-web,
 factory-supervisor|fsup,/Users/bryan/dev/python/factory-supervisor,
