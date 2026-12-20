@@ -171,6 +171,15 @@ At `SessionStart`, loads the project's Claude auto-memory (`~/.claude/projects/<
 
 On allowed `PreToolUse` reads/writes inside the workspace, lazily injects newly entered subdirectory `CLAUDE.md` files and matching `paths:`-scoped `.claude/rules/**/*.md` once per conversation (queued through `agy_adapter.py` into `PreInvocation`), emitting a compact heading TOC with line ranges for files over 24 KB. Per-conversation state lives in `$TMPDIR/agy-claude-context/`. Tests: `pytest hooks/test_claude_context.py`.
 
+## codex_adapter.py
+
+`scripts/sync-codex.py` registers the adapter in the user Codex hooks file. Review the generated commands in `/hooks`. A separate SessionStart command refreshes the projection. The adapter skips tidelock workers.
+
+- SessionStart supplies workspace, feature, memory, personal and repo Claude context, session tasks and daily notes. Prompt submission handles recall, standing constraints and `$auto`. SubagentStart supplies shared constraints.
+- PreToolUse and PostToolUse translate multi-file `apply_patch` edits, including move destinations. Protected and environment-file patches are denied because Codex does not support the Claude guard's interactive ask result. Shell reads and writes have no equivalent file guard. Bash and MCP calls use the artifact and voice gates. Post-edit hooks refresh the index, notes and handoffs.
+- Stop runs shared checks with Codex's last reply and available JSONL tool history. A second stop skips further continuations. When Codex provides compatible transcript records, the normalized session bundle uses `codex resume <id>`. Without a transcript, history-dependent checks have limited coverage.
+- The adapter and `codex_statusline.js` set `@claude_provider=codex`, model, pane state, context and subagent counts. Interrupt restores ready state. SessionEnd clears the pane.
+
 ## Hook Wiring Summary
 
 Most events run through `dispatch.py`, which loads several modules in one process so an event pays one interpreter start instead of N. It calls each module's `main()` with the same stdin, merges every `additionalContext` into one object, joins any `systemMessage` notices and a `sessionTitle` into that object, and lets a control object (a block or permission decision) win alone. It catches everything a module raises, including `SystemExit`, and logs the traceback to `~/.cache/giantmem/hook.log` — without that log a crashing hook is indistinguishable from a quiet one.

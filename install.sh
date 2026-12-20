@@ -118,6 +118,11 @@ if command -v agy &>/dev/null || [ -d "$HOME/.gemini" ]; then
     python3 "$CONFIG_DIR/scripts/sync-antigravity.py" --include-plugins
     green "  projected: $CONFIG_DIR -> ~/.gemini/config"
 fi
+if command -v codex &>/dev/null || [ -d "${CODEX_HOME:-$HOME/.codex}" ]; then
+    echo "projecting config for codex..."
+    python3 "$CONFIG_DIR/scripts/sync-codex.py"
+    green "  projected: restart Codex and review the new hooks with /hooks"
+fi
 echo ""
 
 # -- symlink scripts/ccmd into ~/.local/bin -----------------------------------

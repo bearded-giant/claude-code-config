@@ -208,6 +208,7 @@ function modelLabel(data) {
 function modelLetter(data) {
   const raw = ((data.model || {}).id || (data.model || {}).display_name || '').toLowerCase();
   if (!raw || raw === 'auto') return '';
+  if (data.product === 'codex') return raw.replace(/[^a-z0-9._-]+/g, '-').slice(0, 32);
   if (isAntigravity(data)) {
     const m = raw.match(/neon|carbon|argon|hydrogen|flash|pro|opus|sonnet|haiku/);
     if (m) return m[0];
@@ -218,6 +219,7 @@ function modelLetter(data) {
 }
 
 function readEffort(data) {
+  if (data?.product === 'codex') return data.model?.reasoning_level || '';
   return String(data?.effort?.level || data?.model?.effort || process.env.CLAUDE_CODE_EFFORT_LEVEL || '');
 }
 
@@ -483,13 +485,13 @@ function contextGauge(data) {
   const pct = contextRemaining(data);
   if (pct == null) return '';
 
-  const compactAt = isAntigravity(data) ? 0 : COMPACT_AT;
+  const compactAt = isAntigravity(data) || data.product === 'codex' ? 0 : COMPACT_AT;
 
   // per-session marker (PreCompact hook in settings.json writes it); another
   // session's compact must not flash this session's badge
   let recentCompact = false;
   const sid = data.session_id || data.conversation_id;
-  if (!isAntigravity(data) && sid) {
+  if (compactAt && sid) {
     try {
       const ts = fs.readFileSync(`/tmp/claude-compact-ts-${sid}`, 'utf8').trim();
       const elapsed = Math.floor(Date.now() / 1000) - parseInt(ts, 10);
@@ -710,10 +712,11 @@ function syncPaneState(data, state, runner = execFileSync) {
   const sessionId = data.session_id || data.conversation_id;
   if (!pane || !sessionId) return;
   const agy = isAntigravity(data);
-  const provider = agy ? 'agy' : 'claude';
+  const codex = data.product === 'codex';
+  const provider = codex ? 'codex' : agy ? 'agy' : 'claude';
   const remaining = contextRemaining(data);
-  const pct = remaining == null ? null : Math.max(0, remaining - (agy ? 0 : COMPACT_AT));
-  const derived = agy ? agyTmuxState(data) : { state: null, err: state.apiError || null };
+  const pct = remaining == null ? null : Math.max(0, remaining - (agy || codex ? 0 : COMPACT_AT));
+  const derived = agy || codex ? agyTmuxState(data) : { state: null, err: state.apiError || null };
   const err = derived.err;
   const paneState = derived.state;
   const model = modelLetter(data);
@@ -1144,9 +1147,9 @@ function packLine2(width, spilled, parts, sep) {
 // --- main ---
 
 let input = '';
-const renderTick = () => {
+function renderTick(data) {
   try {
-    const data = JSON.parse(input);
+    data = data || JSON.parse(input);
     const cfg = loadConfig();
 
     const dir = data.cwd || data.workspace?.current_dir || process.cwd();
@@ -1179,15 +1182,19 @@ const renderTick = () => {
     }
 
     const agy = isAntigravity(data);
+    const codex = data.product === 'codex';
+    const external = agy || codex;
     const sessionId = data.session_id || data.conversation_id || '';
-    const transcript = agy
+    const transcript = external
       ? (sessionId ? loadState(sessionId) : { tools: [], agents: [], messageCount: 0, skills: [] })
       : parseTranscript(data.transcript_path, sessionId);
 
     const badges = cfg.badges || DEFAULT_BADGES;
     let acctPart = '';
     let orgId = '';
-    if (agy) {
+    if (codex) {
+      acctPart = `\x1b[37m[CODEX]${RST} ${DIM}\u2502${RST} `;
+    } else if (agy) {
       acctPart = `${BLUE}[AGY]${RST} ${DIM}\u2502${RST} `;
     } else {
       const account = sessionAccount(data, transcript, badges);
@@ -1201,8 +1208,8 @@ const renderTick = () => {
       acctPart, modelPart, branchPart, ctx,
       displayPath,
       shortPath: pathParts[pathParts.length - 1] || displayPath,
-      usage: agy ? agyQuotaGauges(data.quota, false) : usageGauges(false, cfg.models, orgId),
-      usageCompact: agy ? agyQuotaGauges(data.quota, true) : usageGauges(true, cfg.models, orgId),
+      usage: external ? agyQuotaGauges(data.quota, false) : usageGauges(false, cfg.models, orgId),
+      usageCompact: external ? agyQuotaGauges(data.quota, true) : usageGauges(true, cfg.models, orgId),
     };
     const fit = fitLine1(width, seg);
     let line1 = fit.line1;
@@ -1213,8 +1220,7 @@ const renderTick = () => {
     // minimal: one line only \u2014 keep usage on it, nothing else can carry it
     if (cfg.style === 'minimal' || !cfg.line2) {
       writeSnapshot(sessionId, data, [fitLine1(SNAPSHOT_WIDTH, seg).line1]);
-      process.stdout.write(fitSolo(width, seg, fit));
-      return;
+      return fitSolo(width, seg, fit);
     }
 
     // line 2
@@ -1225,7 +1231,7 @@ const renderTick = () => {
       parts.push(`${DIM}${fmtDuration(cost.total_duration_ms)}${RST}`);
     }
 
-    if (agy && cost.total_usd > 0) {
+    if (external && cost.total_usd > 0) {
       parts.push(`${DIM}$${cost.total_usd.toFixed(2)}${RST}`);
     }
 
@@ -1274,7 +1280,7 @@ const renderTick = () => {
       const mrStr = fmtMr(mrStatus(git.root, git.branch));
       if (mrStr) parts.push(mrStr);
     }
-    if (cfg.mcp && !agy) {
+    if (cfg.mcp && !external) {
       const mcpStr = fmtMcp(mcpStatus(data.workspace?.project_dir || dir));
       if (mcpStr) parts.push(mcpStr);
     }
@@ -1305,11 +1311,7 @@ const renderTick = () => {
     writeSnapshot(sessionId, data, [fitLine1(SNAPSHOT_WIDTH, seg).line1, line2]);
     line2 = packLine2(width, spilled, line2 ? line2.split(sep) : [], sep);
 
-    if (line2) {
-      process.stdout.write(`${line1}\n${line2}`);
-    } else {
-      process.stdout.write(line1);
-    }
+    return line2 ? `${line1}\n${line2}` : line1;
   } catch (e) {
     // silent fail; STATUSLINE_DEBUG=1 leaves a breadcrumb
     if (process.env.STATUSLINE_DEBUG) {
@@ -1319,15 +1321,16 @@ const renderTick = () => {
       } catch (e2) {}
     }
   }
-};
+}
 
 if (require.main === module) {
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', chunk => input += chunk);
-  process.stdin.on('end', renderTick);
+  process.stdin.on('end', () => process.stdout.write(renderTick() || ''));
 }
 
 module.exports = {
+  renderTick,
   visLen, clampAnsi, pie, fmtCountdown, fmtDuration, fmtDurationShort,
   buildLine1, fitLine1, fitSolo, packLine2, isStale, fmtToolFeed, charWidth,
   fmtPreflight, fmtMr, fmtMcp, matchOrg, pinAccount, badgeFor, DEFAULT_BADGES, pickOrgs, slotAccount, slotTier,

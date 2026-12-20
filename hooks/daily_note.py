@@ -127,8 +127,12 @@ def context(data):
         )
         else "claude"
     )
-    if provider == "agy":
-        slug = re.sub(r"[^A-Za-z0-9_-]", "-", str(cwd)) if cwd else "agy"
+    if data.get("provider") == "codex":
+        provider = "codex"
+    if provider == "codex" and not tpath:
+        slug = ""
+    elif provider in ("agy", "codex"):
+        slug = re.sub(r"[^A-Za-z0-9_-]", "-", str(cwd)) if cwd else provider
     else:
         slug = Path(tpath).parent.name if tpath else ""
     return {
@@ -143,12 +147,10 @@ def context(data):
 
 def session_entry(ctx):
     now = local_now().strftime("%H:%M")
-    cli_bin = "agy" if ctx.get("provider") == "agy" else "claude"
-    resume = (
-        f"{cli_bin} --resume {ctx['sid']}" if ctx["sid"] else f"{cli_bin} --continue"
-    )
+    cli_bin = ctx.get("provider", "claude")
+    resume = prime().resume_command(cli_bin, ctx["sid"])
     tmux = f" · tmux {ctx['tmux']}" if ctx["tmux"] else ""
-    tag = " [agy]" if cli_bin == "agy" else ""
+    tag = f" [{cli_bin}]" if cli_bin != "claude" else ""
     line = f"- {now}{tag} {ctx['list']}{tmux} · `cd {ctx['root']} && {resume}`"
     if ctx["sid"] and ctx["slug"]:
         line += f" · [bundle](file://{BUNDLES / ctx['slug'] / ctx['sid']})"

@@ -291,7 +291,9 @@ def on_stop(data):
 
 
 def resolve_session_id():
-    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get(
+        "CODEX_THREAD_ID", ""
+    )
     if sid:
         return sid
     pane = os.environ.get("TMUX_PANE")

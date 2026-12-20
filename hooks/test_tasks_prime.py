@@ -79,6 +79,8 @@ def block_cases(tmp):
     )
     agy = run_main(json.dumps({"session_id": "abc", "provider": "agy"}))
     assert f"cd {root} && agy --resume abc" in agy
+    codex = run_main(json.dumps({"session_id": "abc", "provider": "codex"}))
+    assert f"cd {root} && codex resume abc" in codex
     for stdin_text in ("", "not json", "[1, 2]"):
         out = run_main(stdin_text)
         assert (

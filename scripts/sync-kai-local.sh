@@ -63,3 +63,8 @@ if command -v agy >/dev/null 2>&1; then
   python3 "$(dirname "$0")/sync-antigravity.py" --include-plugins --quiet
   echo "kai-local: imported into antigravity plugins"
 fi
+
+if command -v codex >/dev/null 2>&1 || [ -d "${CODEX_HOME:-$HOME/.codex}" ]; then
+  python3 "$(dirname "$0")/sync-codex.py" --quiet
+  echo "kai-local: projected into codex"
+fi

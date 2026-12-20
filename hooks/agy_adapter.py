@@ -301,11 +301,13 @@ def _extract_text_and_control(chunk: str) -> tuple[str, dict | None]:
     return "", None
 
 
-def update_tmux(state: str, model_label: str, stdin_raw: str = "") -> None:
+def update_tmux(
+    state: str, model_label: str, stdin_raw: str = "", provider: str = "agy"
+) -> None:
     if not state or not os.environ.get("TMUX_PANE"):
         return
     env = dict(os.environ)
-    env["CLAUDE_HARNESS_LABEL"] = "agy"
+    env["CLAUDE_HARNESS_LABEL"] = provider
     if model_label:
         env["CLAUDE_MODEL_LABEL"] = model_label
     try:

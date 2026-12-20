@@ -33,8 +33,9 @@ The install script handles everything:
 2. Clones [giant-tooling](https://github.com/bearded-giant/giant-tooling) as a sibling directory if missing
 3. Creates symlink: `lib/workspace/` -> `giant-tooling/workspace/`
 4. Runs stow to wire `~/.claude`, then seeds `~/.claude/settings.json` with `sync_settings.py`
-5. Prints any shell env lines you need to add
-6. Verifies the install, including the giantmem CLI from giant-tooling, and exits non-zero if anything is missing
+5. Projects the Claude setup into Antigravity and Codex when installed
+6. Prints any shell env lines you need to add
+7. Verifies the install, including the giantmem CLI from giant-tooling, and exits non-zero if anything is missing
 
 After install, restart Claude Code.
 
@@ -124,6 +125,23 @@ This repository also drives Google Antigravity (`~/.gemini/config/` and `~/.gemi
 | `hooks/statusline.js` + `settings.json` | `antigravity-cli/settings.json` | Configures `statusLine.command` to share `hooks/statusline.js` (rendering Antigravity quota/subagents and writing `@claude_provider`, `@claude_model`, `@claude_ctx`, `@claude_agents`, `@claude_err`, and `@claude_state` to tmux) while preserving local `statusLine` overrides |
 | `settings.json` + `~/.claude.json` | `config/mcp_config.json` + `antigravity-cli/settings.json` | Merges stdio and Streamable HTTP MCP servers and portable CLI preferences while preserving machine-local settings |
 | `kai-local/plugins/kai` + Claude user plugins | `config/plugins/` | Imported via `agy plugin import` when passing `--include-plugins` or running `scripts/sync-kai-local.sh` |
+
+## Codex Projection
+
+Run `python3 scripts/sync-codex.py` with Python 3.11+ and Node.js 18+ or use `./install.sh`. Start a new Codex CLI session and review the commands in [`/hooks`](https://learn.chatgpt.com/docs/hooks). Codex skips untrusted hooks. Use `/mcp` to check connections and sign in where necessary.
+
+Edit the Claude sources here. The trusted Codex SessionStart hook refreshes the projection, using committed `CLAUDE.md`, `config/repos.csv` and `settings.json` plus live skills, commands, agents and enabled user plugins. `scripts/sync-kai-local.sh` also refreshes Codex. Run the sync manually before launching Codex for immediate changes to startup settings. `--dry-run` previews paths and `--check` exits 1 on drift. Add `--from-head` to match the startup hook.
+
+| Claude source | Codex behavior |
+|---|---|
+| Personal guidance and repo map | Linked from the ignored `codex/` package to `~/.codex/AGENTS.md`. Existing local files take precedence. Project Claude rules and memory arrive via hooks. |
+| Skills, commands and enabled plugin workflows | [Codex skills](https://learn.chatgpt.com/docs/build-skills) in `~/.agents/skills/`. Use `$new-feature`, `$ship-it`, `$babysit`, `$wrap` or `/skills`. Plugin names flatten to the skill name, e.g. `$open-mr`. Native names and existing skills win, then personal skills, commands and plugins. Disabled skills stay out and explicit-only workflows keep that policy. |
+| Agents | `~/.codex/agents/*.toml` inherits the Codex model and permissions. Gemini proxies, Claude-only handoff, JS swarm, artifact and account-switching workflows are omitted. Scheduled loops require a scheduler. |
+| Settings and MCP | `~/.codex/config.toml` adds footer, bell, tips, instruction budget and stdio/HTTP servers. Existing values, model, sandbox, approvals and trust stay local. No Claude credentials are read from the keychain. Keep machine-specific MCP settings and backups private. |
+| Hooks | `~/.codex/hooks.json` runs `hooks/codex_adapter.py` for context, guards, tasks, stop checks and pane state. See [hook coverage](hooks/README.md#codex_adapterpy). |
+| Status line | The `claude-code-statusline` stdio MCP server renders `hooks/statusline.js` using Codex model, context and rate limits. If you already have a footer, select **Claude Code Config** under `/statusline`. In tmux, white identifies Codex, blue Antigravity and orange Claude. Red still means attention. |
+
+Only generated links and files are pruned. Runtime files get a private `.sync.bak` before a merge. Editing a generated TOML value makes it a local override. Remove its line to resume syncing that setting. With a custom `CODEX_HOME`, skills default to its `skills/` directory. Use `--skills-dir` to select a different destination.
 
 ## Key Commands
 

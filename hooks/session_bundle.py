@@ -87,7 +87,7 @@ def tmp_dirs(sid):
 
 
 def kind_of(rel):
-    if rel.parts[0] in ("claude", "agy"):
+    if rel.parts[0] in ("claude", "agy", "codex"):
         if rel.suffix == ".jsonl":
             return "transcript"
         if rel.parts[1:2] == ("workflows",) and rel.suffix == ".js":
@@ -211,8 +211,9 @@ def write_manifest(dest, slug, sid, transcript, provider="claude", cwd=""):
         else ({"cwd": cwd} if cwd else {})
     )
     meta["updated"] = dt.datetime.now().astimezone().isoformat(timespec="seconds")
-    cli_bin = "agy" if provider == "agy" else "claude"
-    meta["resume"] = f"{cli_bin} --resume {sid}"
+    meta["resume"] = (
+        f"codex resume {sid}" if provider == "codex" else f"{provider} --resume {sid}"
+    )
     meta["files"] = files
     tmp = dest / f"{MANIFEST}.tmp"
     tmp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -266,9 +267,9 @@ def capture(slug, sid, srcs, full, transcript=None, provider="claude", cwd=""):
     claude_dir = PROJECTS / slug / sid
     transcript = transcript or PROJECTS / slug / f"{sid}.jsonl"
     has_tmp = any(nonempty(s) for s in srcs)
+    parts = CLAUDE_PARTS if provider == "claude" else ()
     has_claude = full and (
-        Path(transcript).is_file()
-        or any(nonempty(claude_dir / part) for part in CLAUDE_PARTS)
+        Path(transcript).is_file() or any(nonempty(claude_dir / part) for part in parts)
     )
     if not (has_tmp or has_claude):
         return None
@@ -283,13 +284,13 @@ def capture(slug, sid, srcs, full, transcript=None, provider="claude", cwd=""):
         for src in srcs:
             rsync(src, dest)
         if full:
-            for part in CLAUDE_PARTS:
+            for part in parts:
                 if (claude_dir / part).is_dir():
                     rsync(claude_dir / part, dest / "claude" / part, exclude=False)
             if Path(transcript).is_file():
                 rsync(
                     Path(transcript),
-                    dest / "claude" / "transcript.jsonl",
+                    dest / provider / "transcript.jsonl",
                     exclude=False,
                 )
         write_manifest(
@@ -297,7 +298,7 @@ def capture(slug, sid, srcs, full, transcript=None, provider="claude", cwd=""):
             slug,
             sid,
             transcript if Path(transcript).is_file() else None,
-            provider="claude",
+            provider=provider,
             cwd=cwd,
         )
     return dest

@@ -455,6 +455,13 @@ def waiting_done(items: list) -> list:
     return out
 
 
+def resume_command(provider, session_id):
+    if provider == "codex":
+        return f"codex resume {session_id or '--last'}"
+    cli_bin = "agy" if provider == "agy" else "claude"
+    return f"{cli_bin} --resume {session_id}" if session_id else f"{cli_bin} --continue"
+
+
 def main() -> None:
     hook = hook_input()
     session_id = hook.get("session_id") if hook else None
@@ -463,17 +470,10 @@ def main() -> None:
     feat, path = tasks_file(root)
 
     tpath = (hook.get("transcript_path") or "") if hook else ""
-    cli_bin = (
-        "agy"
-        if (
-            (hook and hook.get("provider") == "agy")
-            or "/antigravity-cli/brain/" in tpath.replace("\\", "/")
-        )
-        else "claude"
-    )
-    resume = (
-        f"{cli_bin} --resume {session_id}" if session_id else f"{cli_bin} --continue"
-    )
+    provider = (hook or {}).get("provider")
+    if "/antigravity-cli/brain/" in tpath.replace("\\", "/"):
+        provider = "agy"
+    resume = resume_command(provider, session_id)
     window = tmux_window() or "none"
     if interactive():
         stamp_pane(session_id)

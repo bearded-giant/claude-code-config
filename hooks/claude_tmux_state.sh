@@ -24,7 +24,7 @@ off)
 submit)
 	# a /babysit loop tick is not you typing: its idle ticks skip step 7, so the flag its last full run set must survive
 	case $in in
-	*'"prompt":"/babysit'* | *'"prompt": "/babysit'*) ;;
+	*'"prompt":"/babysit'* | *'"prompt": "/babysit'* | *'"prompt":"$babysit'* | *'"prompt": "$babysit'*) ;;
 	*) tmux set-option "${t[@]}" -u @claude_attention ;;
 	esac
 	tmux set-option "${t[@]}" @claude_agents 0 \; \
