@@ -291,8 +291,19 @@ def merge_toml(text, settings, mcps, repo, size):
                 "server": STATUS_SERVER,
                 "tool": "statusline",
             }
-    if "project_doc_max_bytes" not in local:
-        text = tagged(f"project_doc_max_bytes = {max(65536, size + 32768)}") + text
+    defaults = {
+        "model_context_window": 872000,
+        "model_auto_compact_token_limit": 784800,
+        "project_doc_max_bytes": max(65536, size + 32768),
+    }
+    text = (
+        "".join(
+            tagged(f"{key} = {value}")
+            for key, value in defaults.items()
+            if key not in local
+        )
+        + text
+    )
     for section, entries in (("tui", tui), ("mcp_servers", mcps)):
         existing = local.get(section, {})
         urls = (

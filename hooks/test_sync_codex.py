@@ -137,6 +137,8 @@ def test_projection_and_resync(tmp_path):
     text = (home / "config.toml").read_text()
     config = tomllib.loads(text)
     assert "bypassPermissions" not in text and 'model = "mine" # keep' in text
+    assert config["model_context_window"] == 872000
+    assert config["model_auto_compact_token_limit"] == 784800
     assert config["tui"]["notification_method"] == "bel"
     assert config["tui"]["notifications"] is False
     assert config["tui"]["status_line_provider"]["server"] == mod.STATUS_SERVER
@@ -180,3 +182,10 @@ def test_local_footer_wins(tmp_path):
     original = '[tui]\nstatus_line = ["model"]\n'
     result = mod.merge_toml(original, {"statusLine": True}, {}, tmp_path, 0)
     assert tomllib.loads(result)["tui"] == {"status_line": ["model"]}
+
+
+def test_local_context_settings_win(tmp_path):
+    original = "model_context_window = 128000\nmodel_auto_compact_token_limit = 96000\n"
+    result = mod.merge_toml(original, {}, {}, tmp_path, 0)
+    assert original in result
+    assert mod.merge_toml(result, {}, {}, tmp_path, 0) == result
