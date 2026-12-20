@@ -360,7 +360,8 @@ def build_hooks_config(repo_dir: Path) -> dict:
                     "command": (
                         f"python3 {adapter} --event SessionStart --tmux ready "
                         "workspace_session_hook ensure_personal_claude claude_context "
-                        "session_prime tasks_prime daily_note memory_ingest"
+                        "session_prime tasks_prime daily_note memory_ingest "
+                        "worktree_gc repo_autopull worktree_deps"
                     ),
                     "timeout": 20,
                 },
@@ -409,12 +410,13 @@ def build_hooks_config(repo_dir: Path) -> dict:
                 {
                     "matcher": (
                         "run_command|call_mcp_tool|.*slack_send_message.*|"
-                        ".*slack_schedule_message.*|.*addCommentToJiraIssue.*"
+                        ".*slack_schedule_message.*|.*addCommentToJiraIssue.*|"
+                        ".*publish_artifact.*|.*import_artifact.*"
                     ),
                     "hooks": [
                         {
                             "type": "command",
-                            "command": f"python3 {adapter} --event PreToolUse voice_gate",
+                            "command": f"python3 {adapter} --event PreToolUse artifact_gate voice_gate",
                             "timeout": 20,
                         }
                     ],
@@ -465,7 +467,8 @@ def build_hooks_config(repo_dir: Path) -> dict:
                     "command": (
                         f"python3 {adapter} --event Stop --tmux ready "
                         "debug_stop_check open_edges_gate "
-                        "doit_ref_gate created_links_gate auto_mode session_bundle"
+                        "doit_ref_gate created_links_gate auto_mode tasks_md_gate "
+                        "decision_log session_bundle"
                     ),
                     "timeout": 20,
                 }

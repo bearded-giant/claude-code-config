@@ -391,3 +391,106 @@ def test_pretooluse_queues_claude_context_only_when_allowed(tmp_path, monkeypatc
     steps = pre_out.get("injectSteps") or []
     assert len(steps) == 1
     assert "# Sub rules" in steps[0]["systemMessage"]["systemMessage"]
+
+
+def test_pretooluse_artifact_gate_blocks_hub_mcp_and_filters_bash():
+    mod = load_adapter()
+    denied = mod.handle(
+        "PreToolUse",
+        ["artifact_gate", "voice_gate"],
+        {
+            "conversationId": "c-art",
+            "cwd": "/tmp",
+            "toolCall": {
+                "id": "t1",
+                "name": "call_mcp_tool",
+                "args": {
+                    "ServerName": "artifacts-hub",
+                    "ToolName": "publish_artifact",
+                    "Arguments": {"title": "Doc", "content": "<p>for the CEO</p>"},
+                },
+            },
+        },
+    )
+    assert denied["decision"] == "deny"
+    assert "CEO" in denied["reason"]
+
+    allowed = mod.handle(
+        "PreToolUse",
+        ["artifact_gate", "voice_gate"],
+        {
+            "conversationId": "c-art",
+            "cwd": "/tmp",
+            "toolCall": {
+                "id": "t2",
+                "name": "run_command",
+                "args": {"CommandLine": "ls -la"},
+            },
+        },
+    )
+    assert allowed == {"decision": "allow"}
+
+
+def test_preinvocation_runs_repeat_prompt_on_new_turn(tmp_path, monkeypatch):
+    mod = load_adapter()
+    monkeypatch.setattr(mod, "PROMPT_STATE_DIR", tmp_path / "p")
+    monkeypatch.setattr(mod, "NUDGE_QUEUE_DIR", tmp_path / "q")
+    calls = []
+    monkeypatch.setattr(
+        mod,
+        "run_hook",
+        lambda name, raw, cwd="": calls.append(name) or f"hi:{name}",
+    )
+
+    first = mod.handle(
+        "PreInvocation",
+        ["standing_constraints"],
+        {
+            "conversationId": "conv-rep",
+            "cwd": "/tmp",
+            "lastUserInput": "/babysit",
+            "invocationNum": 0,
+            "initialNumSteps": 1,
+        },
+    )
+    mid = mod.handle(
+        "PreInvocation",
+        ["standing_constraints"],
+        {
+            "conversationId": "conv-rep",
+            "cwd": "/tmp",
+            "lastUserInput": "/babysit",
+            "invocationNum": 1,
+            "initialNumSteps": 3,
+        },
+    )
+    next_turn = mod.handle(
+        "PreInvocation",
+        ["standing_constraints"],
+        {
+            "conversationId": "conv-rep",
+            "cwd": "/tmp",
+            "lastUserInput": "/babysit",
+            "invocationNum": 0,
+            "initialNumSteps": 6,
+        },
+    )
+    assert calls == ["standing_constraints", "standing_constraints"]
+    assert first["injectSteps"]
+    assert mid == {}
+    assert next_turn["injectSteps"]
+
+
+def test_update_tmux_passes_payload_stdin(monkeypatch):
+    mod = load_adapter()
+    monkeypatch.setenv("TMUX_PANE", "%9")
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"] = cmd
+        seen["input"] = kw.get("input")
+
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    mod.update_tmux("submit", "neon", '{"prompt": "/babysit"}')
+    assert seen["cmd"][-1] == "submit"
+    assert seen["input"] == '{"prompt": "/babysit"}'

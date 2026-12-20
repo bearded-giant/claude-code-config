@@ -103,10 +103,15 @@ def agy_records_to_claude_like(records: list[dict]) -> list[dict]:
     seq = 0
     for rec in records:
         kind = rec.get("type")
+        ts = rec.get("created_at") or rec.get("timestamp") or ""
         if kind == "USER_INPUT":
             pending = []
             out.append(
-                {"type": "user", "message": {"content": rec.get("content") or ""}}
+                {
+                    "type": "user",
+                    "timestamp": ts,
+                    "message": {"content": rec.get("content") or ""},
+                }
             )
         elif kind == "PLANNER_RESPONSE":
             blocks: list[dict] = []
@@ -125,12 +130,19 @@ def agy_records_to_claude_like(records: list[dict]) -> list[dict]:
                 )
                 pending.append((tid, name, inp))
             if blocks:
-                out.append({"type": "assistant", "message": {"content": blocks}})
+                out.append(
+                    {
+                        "type": "assistant",
+                        "timestamp": ts,
+                        "message": {"content": blocks},
+                    }
+                )
         elif kind == "GENERIC" and pending:
             tid, _, _ = pending.pop(0)
             out.append(
                 {
                     "type": "user",
+                    "timestamp": ts,
                     "message": {
                         "content": [
                             {

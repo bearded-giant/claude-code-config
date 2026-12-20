@@ -16,6 +16,7 @@ TO_LINE = re.compile(r"^To (\S+)\s*$")
 # git push porcelain-ish summary: " <flag> <summary> <src> -> <dst>"; ! is rejected
 REF_LINE = re.compile(r"^ ([ +*=]) .*?\S+ -> (\S+)")
 WRAP_TYPED = "<command-name>/wrap</command-name>"
+WRAP_PROMPT = re.compile(r"(?:^|<USER_REQUEST>\s*)/wrap(?:\s|$|<)")
 
 
 def load(name):
@@ -119,7 +120,10 @@ def parse_pushes(text):
 
 def blocks_since(transcript, started):
     links = load("created_links_gate")
-    for rec in links.records_of(os.path.expanduser(transcript)):
+    records = list(links.records_of(os.path.expanduser(transcript)))
+    if any(r.get("type") in ("USER_INPUT", "PLANNER_RESPONSE") for r in records):
+        records = load("_transcript").agy_records_to_claude_like(records)
+    for rec in records:
         if links.epoch(rec.get("timestamp") or "") < started:
             continue
         content = (rec.get("message") or {}).get("content")
@@ -153,9 +157,19 @@ def ran_wrap(transcript, since):
             and (b.get("input") or {}).get("skill") == "wrap"
         )
         or (
+            b.get("type") == "tool_use"
+            and b.get("name") == "Read"
+            and str((b.get("input") or {}).get("file_path") or "").endswith(
+                "/skills/wrap/SKILL.md"
+            )
+        )
+        or (
             rec.get("type") == "user"
             and b.get("type") == "text"
-            and WRAP_TYPED in (b.get("text") or "")
+            and (
+                WRAP_TYPED in (b.get("text") or "")
+                or bool(WRAP_PROMPT.search(b.get("text") or ""))
+            )
         )
         for rec, b in blocks_since(transcript, since)
     )
@@ -276,22 +290,52 @@ def on_stop(data):
     print(json.dumps({"decision": "block", "reason": "\n".join(lines)}))
 
 
-def cli(argv):
+def resolve_session_id():
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if sid:
+        return sid
+    pane = os.environ.get("TMUX_PANE")
+    if not pane:
+        return ""
+    try:
+        out = subprocess.run(
+            ["tmux", "show-option", "-pv", "-t", pane, "@claude_session_id"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        return out.stdout.strip() if out.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def cli(argv):
+    args = list(argv)
+    sid = ""
+    if "--session" in args:
+        idx = args.index("--session")
+        if idx + 1 >= len(args):
+            sys.exit("usage: auto_mode.py [--session <id>] --on [scope] | --off")
+        sid = args[idx + 1]
+        del args[idx : idx + 2]
+    sid = sid or resolve_session_id()
     if not sid:
         sys.exit(
-            "auto_mode: CLAUDE_CODE_SESSION_ID unset; run from a Claude Code Bash call"
+            "auto_mode: CLAUDE_CODE_SESSION_ID unset; pass --session <id> or run inside a Claude/agy tmux pane"
         )
-    if argv[0] == "--on":
-        turn_on(sid, " ".join(argv[1:]))
+    if not args:
+        sys.exit("usage: auto_mode.py [--session <id>] --on [scope] | --off")
+    if args[0] == "--on":
+        turn_on(sid, " ".join(args[1:]))
         print(reminder(sid, read_state(state_path(sid)) or {}))
-    elif argv[0] == "--off":
+    elif args[0] == "--off":
         turn_off(sid, wrap=True)
         print(
             "AUTO MODE off. Invoke the `wrap` skill now: its output tells the user the run is done."
         )
     else:
-        sys.exit("usage: auto_mode.py --on [scope] | --off")
+        sys.exit("usage: auto_mode.py [--session <id>] --on [scope] | --off")
 
 
 def main():

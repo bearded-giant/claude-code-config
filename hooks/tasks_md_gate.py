@@ -86,14 +86,16 @@ def save(st):
     STATE.write_text(json.dumps(st), encoding="utf-8")
 
 
-def prime():
-    spec = importlib.util.spec_from_file_location(
-        "tasks_prime", HOOKS / "tasks_prime.py"
-    )
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name, HOOKS / f"{name}.py")
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def prime():
+    return _load("tasks_prime")
 
 
 def epoch(ts):
@@ -115,13 +117,17 @@ def turn(transcript):
         )
     except OSError:
         return None, []
+    records = []
     for line in lines:
         try:
             e = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(e, dict):
-            continue
+        if isinstance(e, dict):
+            records.append(e)
+    if any(r.get("type") in ("USER_INPUT", "PLANNER_RESPONSE") for r in records):
+        records = _load("_transcript").agy_records_to_claude_like(records)
+    for e in records:
         content = (e.get("message") or {}).get("content")
         if e.get("type") == "user" and not e.get("isMeta"):
             kinds = (

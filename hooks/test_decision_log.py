@@ -128,4 +128,78 @@ assert ctx.read_text() == before
 mod.os.environ[mod.BYPASS_ENV] = "off"
 run(repo, RESP)
 assert ctx.read_text() == before
+mod.os.environ.pop(mod.BYPASS_ENV, None)
+
+# antigravity Stop logs ask_question answers from transcript once and redacts token-shaped values
+mod.AGY_STATE_DIR = tmp / "agy-state"
+agy_t = tmp / "agy_decisions.jsonl"
+agy_t.write_text(
+    "\n".join(
+        json.dumps(r)
+        for r in [
+            {
+                "step_index": 5,
+                "type": "PLANNER_RESPONSE",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "name": "ask_question",
+                        "args": {
+                            "questions": json.dumps(
+                                [
+                                    {
+                                        "question": "Keep stale plugins?",
+                                        "options": ["(Recommended) Remove", "Keep"],
+                                    },
+                                    {
+                                        "question": "Paste token?",
+                                        "options": ["Done"],
+                                    },
+                                ]
+                            )
+                        },
+                    }
+                ],
+            },
+            {
+                "step_index": 6,
+                "type": "GENERIC",
+                "status": "DONE",
+                "content": f"Created At: 2026-12-19\nA1: (Recommended) Remove\nA2: {code}",
+            },
+        ]
+    )
+)
+sys.stdin = io.StringIO(
+    json.dumps(
+        {
+            "hook_event_name": "Stop",
+            "provider": "agy",
+            "session_id": "agy-12345678",
+            "cwd": str(repo),
+            "transcript_path": str(agy_t),
+        }
+    )
+)
+mod.main()
+after_first = ctx.read_text()
+assert (
+    "| Keep stale plugins? | (Recommended) Remove / Keep | (Recommended) Remove |"
+    in after_first
+), after_first
+assert "| Paste token? | Done | <redacted> |" in after_first, after_first
+assert code not in after_first
+sys.stdin = io.StringIO(
+    json.dumps(
+        {
+            "hook_event_name": "Stop",
+            "provider": "agy",
+            "session_id": "agy-12345678",
+            "cwd": str(repo),
+            "transcript_path": str(agy_t),
+        }
+    )
+)
+mod.main()
+assert ctx.read_text() == after_first
 print("ok")

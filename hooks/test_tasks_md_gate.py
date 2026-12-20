@@ -356,6 +356,34 @@ def test_merged_check_skips_other_sessions_and_non_github_origins():
     assert not gh_calls
 
 
+def test_agy_transcript_commit_without_tasks_blocks():
+    root, _ = repo()
+    tpath = TMP / f"agy{time.time_ns()}.jsonl"
+    rows = [
+        {
+            "type": "USER_INPUT",
+            "created_at": now_iso(-60),
+            "content": "<USER_REQUEST>commit the fix</USER_REQUEST>",
+        },
+        {
+            "type": "PLANNER_RESPONSE",
+            "created_at": now_iso(-30),
+            "content": "committing",
+            "tool_calls": [
+                {
+                    "name": "run_command",
+                    "args": {"CommandLine": json.dumps("git commit -m fix")},
+                }
+            ],
+        },
+        {"type": "GENERIC", "status": "DONE", "content": "[lane abc1234] fix"},
+    ]
+    tpath.write_text("\n".join(json.dumps(r) for r in rows))
+    out = run_hook({"cwd": str(root), "transcript_path": str(tpath)})
+    assert out is not None and out["decision"] == "block", out
+    assert "git commit" in out["reason"]
+
+
 def main():
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

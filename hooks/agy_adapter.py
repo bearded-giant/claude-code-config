@@ -202,6 +202,16 @@ def is_new_user_prompt(conv_id: str, prompt: str) -> bool:
     return True
 
 
+def is_new_turn(conv_id: str, agy_data: dict, prompt: str) -> bool:
+    if "invocationNum" in agy_data or "initialNumSteps" in agy_data:
+        if int(agy_data.get("invocationNum") or 0) > 0:
+            return False
+        step = agy_data.get("initialNumSteps")
+        key = f"{step}:{prompt}" if step is not None else prompt
+        return is_new_user_prompt(conv_id, key)
+    return is_new_user_prompt(conv_id, prompt)
+
+
 def enqueue_nudge(conv_id: str, text: str) -> None:
     if not text.strip():
         return
@@ -291,7 +301,7 @@ def _extract_text_and_control(chunk: str) -> tuple[str, dict | None]:
     return "", None
 
 
-def update_tmux(state: str, model_label: str) -> None:
+def update_tmux(state: str, model_label: str, stdin_raw: str = "") -> None:
     if not state or not os.environ.get("TMUX_PANE"):
         return
     env = dict(os.environ)
@@ -301,7 +311,7 @@ def update_tmux(state: str, model_label: str) -> None:
     try:
         subprocess.run(
             ["bash", str(HOOKS / "claude_tmux_state.sh"), state],
-            input="",
+            input=stdin_raw,
             text=True,
             env=env,
             stdout=subprocess.DEVNULL,
@@ -327,6 +337,10 @@ def filter_cmd_hooks(hooks: list[str], payload: dict) -> list[str]:
             continue
         if h == "voice_gate" and not any(tok in cmd for tok in ("glab", "gh ", "curl")):
             continue
+        if h == "artifact_gate" and not any(
+            tok in cmd for tok in ("art publish", "art import", "import.ts")
+        ):
+            continue
         selected.append(h)
     return selected
 
@@ -349,7 +363,7 @@ def handle(
             text, _ = _extract_text_and_control(run_hook(h, claude_raw, cwd))
             if text:
                 texts.append(text)
-        update_tmux(tmux_state, model_label)
+        update_tmux(tmux_state, model_label, claude_raw)
         if not texts:
             return {}
         return {
@@ -358,13 +372,13 @@ def handle(
 
     if event == "PreInvocation":
         texts = drain_nudges(conv_id)
-        new_prompt = is_new_user_prompt(conv_id, claude_payload.get("prompt", ""))
+        new_prompt = is_new_turn(conv_id, agy_data, claude_payload.get("prompt", ""))
         if new_prompt:
             for h in hook_names:
                 text, _ = _extract_text_and_control(run_hook(h, claude_raw, cwd))
                 if text:
                     texts.append(text)
-            update_tmux(tmux_state, model_label)
+            update_tmux(tmux_state, model_label, claude_raw)
         if not texts:
             return {}
         return {
@@ -372,7 +386,7 @@ def handle(
         }
 
     if event == "PreToolUse":
-        update_tmux(tmux_state, model_label)
+        update_tmux(tmux_state, model_label, claude_raw)
         best_decision = ""
         reasons: list[str] = []
         nudges: list[str] = []
@@ -409,13 +423,13 @@ def handle(
             text, _ = _extract_text_and_control(run_hook(h, claude_raw, cwd))
             if text:
                 enqueue_nudge(conv_id, text)
-        update_tmux(tmux_state, model_label)
+        update_tmux(tmux_state, model_label, claude_raw)
         return {}
 
     if event == "Stop":
         term = agy_data.get("terminationReason") or "NO_TOOL_CALL"
         if term != "NO_TOOL_CALL":
-            update_tmux(tmux_state, model_label)
+            update_tmux(tmux_state, model_label, claude_raw)
             return {}
         reasons = []
         for h in hook_names:
@@ -426,7 +440,7 @@ def handle(
                     reasons.append(reason)
         if reasons:
             return {"decision": "continue", "reason": "\n\n".join(reasons)}
-        update_tmux(tmux_state, model_label)
+        update_tmux(tmux_state, model_label, claude_raw)
         return {}
 
     return {}

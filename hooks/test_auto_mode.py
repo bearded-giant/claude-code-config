@@ -353,4 +353,94 @@ mod.turn_off("s9", wrap=True)
 mod.turn_on("s9", "next")
 assert not mod.wrap_path("s9").exists()
 
+# antigravity transcript: detects unshipped push, wrap skill read, and --session CLI without CLAUDE_CODE_SESSION_ID
+agy_push = tmp / f"agy_push_{time.time_ns()}.jsonl"
+agy_push.write_text(
+    "\n".join(
+        json.dumps(r)
+        for r in [
+            {
+                "type": "USER_INPUT",
+                "created_at": "2099-01-01T00:00:00Z",
+                "content": "<USER_REQUEST>push</USER_REQUEST>",
+            },
+            {
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2099-01-01T00:00:01Z",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "name": "run_command",
+                        "args": {
+                            "CommandLine": json.dumps("git push -u origin feat-x")
+                        },
+                    }
+                ],
+            },
+            {
+                "type": "GENERIC",
+                "created_at": "2099-01-01T00:00:02Z",
+                "status": "DONE",
+                "content": GITLAB_NEW,
+            },
+        ]
+    )
+)
+saved_sid = os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+try:
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        mod.cli(["--session", "s-agy", "--on", "agy plan"])
+    assert "AUTO MODE on (scope: agy plan)" in buf.getvalue()
+    mr_answers[key] = False
+    out = json.loads(
+        run(
+            {
+                "hook_event_name": "Stop",
+                "session_id": "s-agy",
+                "transcript_path": str(agy_push),
+            }
+        )
+    )
+    assert out["decision"] == "block" and "ai-tooling/monitor feat-x" in out["reason"]
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        mod.cli(["--session", "s-agy", "--off"])
+    agy_wrap = tmp / f"agy_wrap_{time.time_ns()}.jsonl"
+    agy_wrap.write_text(
+        "\n".join(
+            json.dumps(r)
+            for r in [
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2099-01-01T00:00:01Z",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "name": "read_file",
+                            "args": {
+                                "Path": json.dumps(
+                                    "/Users/bryan/dev/claude-code-config/skills/wrap/SKILL.md"
+                                )
+                            },
+                        }
+                    ],
+                }
+            ]
+        )
+    )
+    assert (
+        run(
+            {
+                "hook_event_name": "Stop",
+                "session_id": "s-agy",
+                "transcript_path": str(agy_wrap),
+            }
+        )
+        == ""
+    )
+finally:
+    if saved_sid is not None:
+        os.environ["CLAUDE_CODE_SESSION_ID"] = saved_sid
+
 print("ok")

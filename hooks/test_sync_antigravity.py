@@ -128,7 +128,13 @@ def test_full_sync_is_idempotent_and_preserves_home_keys(tmp_path):
     assert isinstance(spec["Stop"], list) and "command" in spec["Stop"][0]
     assert "session_label" not in json.dumps(hooks_json)
     assert "claude_context" in json.dumps(spec["SessionStart"])
+    assert "worktree_gc" in json.dumps(spec["SessionStart"])
+    assert "repo_autopull" in json.dumps(spec["SessionStart"])
+    assert "worktree_deps" in json.dumps(spec["SessionStart"])
     assert "claude_context" in json.dumps(spec["PreToolUse"])
+    assert "artifact_gate" in json.dumps(spec["PreToolUse"])
+    assert "tasks_md_gate" in json.dumps(spec["Stop"])
+    assert "decision_log" in json.dumps(spec["Stop"])
 
     mcp_json = json.loads((cfg_dir / "mcp_config.json").read_text(encoding="utf-8"))
     servers = mcp_json["mcpServers"]
