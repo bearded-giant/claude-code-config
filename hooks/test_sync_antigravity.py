@@ -203,3 +203,48 @@ def test_retired_mcp_is_dropped_from_existing_config(tmp_path):
     out = mod.build_mcp_config({}, claude_json, existing)["mcpServers"]
     assert "doit" not in out
     assert "recharge-mcp" in out
+
+
+def test_find_missed_enabled_user_plugins_picks_user_entry_after_project(tmp_path):
+    mod = load_sync()
+    bq_v1 = tmp_path / "cache" / "skio" / "bigquery" / "1.0.0"
+    bq_v2 = tmp_path / "cache" / "skio" / "bigquery" / "1.1.0"
+    (bq_v2 / ".claude-plugin").mkdir(parents=True)
+    (bq_v2 / ".claude-plugin" / "plugin.json").write_text(
+        json.dumps({"name": "bigquery", "version": "1.1.0"}), encoding="utf-8"
+    )
+    (bq_v2 / "skills" / "bigquery").mkdir(parents=True)
+
+    lsp = tmp_path / "cache" / "official" / "pyright-lsp" / "1.0.0"
+    (lsp / ".claude-plugin").mkdir(parents=True)
+    (lsp / ".claude-plugin" / "plugin.json").write_text(
+        json.dumps({"name": "pyright-lsp"}), encoding="utf-8"
+    )
+
+    installed = tmp_path / "installed_plugins.json"
+    installed.write_text(
+        json.dumps(
+            {
+                "plugins": {
+                    "bigquery@skio": [
+                        {"scope": "project", "installPath": str(bq_v1)},
+                        {"scope": "user", "installPath": str(bq_v2)},
+                    ],
+                    "pyright-lsp@official": [
+                        {"scope": "user", "installPath": str(lsp)},
+                    ],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    settings = {
+        "enabledPlugins": {
+            "bigquery@skio": True,
+            "pyright-lsp@official": True,
+        }
+    }
+    found = mod._find_missed_enabled_user_plugins(
+        settings, installed, tmp_path / "imported"
+    )
+    assert found == [bq_v2]

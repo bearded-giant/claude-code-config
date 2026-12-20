@@ -655,6 +655,50 @@ def _prune_generated_files(
     return removed
 
 
+def _find_missed_enabled_user_plugins(
+    settings: dict,
+    installed_plugins_path: Path,
+    imported_plugins_dir: Path,
+    skip_keys: set[str] | None = None,
+) -> list[Path]:
+    installed = _load_json(installed_plugins_path).get("plugins")
+    if not isinstance(installed, dict):
+        return []
+    skipped = skip_keys or set()
+    out: list[Path] = []
+    for key, enabled in sorted((settings.get("enabledPlugins") or {}).items()):
+        if not enabled or key in skipped:
+            continue
+        entries = installed.get(key)
+        if not isinstance(entries, list) or not entries:
+            continue
+        user_entries = [
+            e for e in entries if isinstance(e, dict) and e.get("scope") == "user"
+        ]
+        if not user_entries:
+            continue
+        install_path = Path(str(user_entries[-1].get("installPath") or ""))
+        if not install_path.is_dir():
+            continue
+        manifest = _load_json(install_path / ".claude-plugin" / "plugin.json")
+        has_components = (
+            (install_path / "skills").is_dir()
+            or (install_path / "agents").is_dir()
+            or (install_path / "commands").is_dir()
+            or (install_path / ".mcp.json").is_file()
+            or bool(manifest.get("mcpServers"))
+        )
+        if not has_components:
+            continue
+        plugin_name = manifest.get("name") or key.split("@", 1)[0]
+        first_is_user = (
+            isinstance(entries[0], dict) and entries[0].get("scope") == "user"
+        )
+        if not first_is_user or not (imported_plugins_dir / plugin_name).is_dir():
+            out.append(install_path)
+    return out
+
+
 def _import_local_plugin(plugin_dir: Path) -> None:
     manifest_path = plugin_dir / ".claude-plugin" / "plugin.json"
     inline_mcps = _load_json(manifest_path).get("mcpServers")
@@ -873,6 +917,18 @@ def sync(
             kai_dir = repo_dir / "kai-local" / "plugins" / "kai"
             if kai_dir.is_dir():
                 _import_local_plugin(kai_dir)
+            installed_path = repo_dir / "plugins" / "installed_plugins.json"
+            if not installed_path.is_file():
+                installed_path = (
+                    Path.home() / ".claude" / "plugins" / "installed_plugins.json"
+                )
+            for plugin_dir in _find_missed_enabled_user_plugins(
+                settings,
+                installed_path,
+                cfg_dir / "plugins",
+                skip_keys={"kai@kai-local"},
+            ):
+                _import_local_plugin(plugin_dir)
             changes.append("import plugins via agy")
         elif not quiet:
             print(
