@@ -189,3 +189,27 @@ def test_local_context_settings_win(tmp_path):
     result = mod.merge_toml(original, {}, {}, tmp_path, 0)
     assert original in result
     assert mod.merge_toml(result, {}, {}, tmp_path, 0) == result
+
+
+def test_hooks_survive_python_switch_without_duplicates(tmp_path, monkeypatch):
+    repo = tmp_path / "repo with spaces"
+    other = tmp_path / "other python" / "python3"
+    other.parent.mkdir()
+    other.symlink_to(mod.sys.executable)
+    custom = {"type": "command", "command": "custom-hook"}
+    data = {"hooks": {"Stop": [{"hooks": [custom]}]}}
+    first = mod.merge_hooks(data, repo)
+    monkeypatch.setattr(mod.sys, "executable", str(other))
+    second = mod.merge_hooks({}, repo)
+    assert first == mod.merge_hooks(json.loads(first), repo)
+    duplicate = json.loads(first)
+    for event, groups in json.loads(second)["hooks"].items():
+        duplicate["hooks"][event].extend(groups)
+    assert first == mod.merge_hooks(duplicate, repo)
+
+
+def test_hooks_replace_missing_python(tmp_path, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(mod.sys, "executable", str(tmp_path / "missing/python3.11"))
+        stale = mod.merge_hooks({}, tmp_path)
+    assert mod.merge_hooks(json.loads(stale), tmp_path) == mod.merge_hooks({}, tmp_path)

@@ -341,20 +341,42 @@ def merge_toml(text, settings, mcps, repo, size):
     return text
 
 
+def hook_python(handler, targets):
+    if handler.get("type") != "command":
+        return None
+    try:
+        args = shlex.split(handler.get("command") or "")
+    except ValueError:
+        return None
+    if args[1:] not in targets:
+        return None
+    path = Path(args[0])
+    if args[0] == sys.executable or (
+        path.is_absolute() and re.fullmatch(r"python[0-9.]*", path.name)
+    ):
+        return args[0]
+    return None
+
+
 def merge_hooks(data, repo):
     hooks = data.setdefault("hooks", {})
-    adapter = shlex.join([sys.executable, str(repo / "hooks/codex_adapter.py")])
-    refresh = shlex.join(
-        [sys.executable, str(repo / "scripts/sync-codex.py"), "--from-head", "--quiet"]
-    )
+    adapter_args = [str(repo / "hooks/codex_adapter.py")]
+    refresh_args = [str(repo / "scripts/sync-codex.py"), "--from-head", "--quiet"]
+    python = None
     for event, groups in hooks.items():
         for group in groups:
-            group["hooks"] = [
-                handler
-                for handler in group["hooks"]
-                if handler.get("command") not in (adapter, refresh)
-            ]
+            keep = []
+            for handler in group["hooks"]:
+                interpreter = hook_python(handler, (adapter_args, refresh_args))
+                if not interpreter:
+                    keep.append(handler)
+                elif not python and os.access(interpreter, os.X_OK):
+                    # changing the command invalidates codex hook trust
+                    python = interpreter
+            group["hooks"] = keep
         hooks[event] = [group for group in groups if group["hooks"]]
+    adapter = shlex.join([python or sys.executable, *adapter_args])
+    refresh = shlex.join([python or sys.executable, *refresh_args])
     for event in (
         "SessionStart",
         "UserPromptSubmit",
