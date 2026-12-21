@@ -41,7 +41,8 @@ GUIDE = """## Codex conventions
 - Read/Grep/Glob use shell tools. Write/Edit/MultiEdit use apply_patch. AskUserQuestion uses the available user-input tool or a direct question. Record decisions yourself when automatic logging is unavailable.
 - Invoke portable /name workflows as $name, including $wrap, $ship-it and $babysit. A plugin prefix such as kai:open-mr means $open-mr. Use the matching available MCP tool by server and operation.
 - Agent/Task means Codex subagents when available. Inherit the selected model. Use explorer for wide searches, debugger for traces and direct tools for named files and small changes.
-- Use the session's tasks and injected Claude memory. Resume with codex resume <session-id>. If no scheduler is available, run babysit once and report the result. Never claim a loop is armed without a real scheduler.
+- Use the session's tasks and injected Claude memory. Resume with codex resume <session-id>.
+- Codex has no scheduler. `/loop 5m /babysit <x>`, or the `loop` skill with `5m /babysit <x>`, means: run `$babysit <x>` now, then start `python3 ~/.claude/scripts/codex_babysit_loop.py <x>` with escalated permissions (it needs network). It polls every 5 minutes and queues `$babysit` into this thread when the MR changes; `--stop <x>` ends it.
 - In a tidelock worker contract, .claude/worktrees/ or tidelock/ branch, follow the worker contract. Skip personal task, shipping and .giantmem writes. Only commit, push or open reviews if explicitly requested.
 """
 
@@ -168,10 +169,18 @@ def components(roots, settings, names, agents):
                 '`spawn_agent` with `agent_type: "default"`',
             )
             if name == "babysit":
-                body = re.sub(r" The poll already ran:.*", "", body)
+                loop = "python3 ~/.claude/scripts/codex_babysit_loop.py"
+                body = re.sub(
+                    r" The poll already ran:.*",
+                    " A message that already carries a `Poll:` line was queued by "
+                    f"`{loop}`: use that line and skip the poll.",
+                    body,
+                )
                 body = body.partition("**Stop the loop**")[0] + (
-                    "Use an available scheduler only if requested. Stop only the matching "
-                    "job. Without a scheduler, report this poll as a one-shot run."
+                    f"**Stop the loop**: `{loop} --stop <arguments after $babysit>`, never "
+                    "another target's loop.\n\n**Start the loop** when asked to loop "
+                    f"(`/loop 5m /babysit`): `{loop} <arguments after $babysit>` with "
+                    "escalated permissions; it queues `$babysit` here each time the poll changes."
                 )
             yield (
                 folder / "SKILL.md",

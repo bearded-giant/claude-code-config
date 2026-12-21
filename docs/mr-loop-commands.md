@@ -26,6 +26,12 @@ Flow: rebase → edit → `py-check`/`ts-check` → commit `review: ...` → pus
 
 Never push to `main`/`master`/`stage`, never force-push, never amend, never checkout foreign branch. Exit 0 on auth/network/conflict/ambiguity.
 
+## Antigravity and Codex
+
+Antigravity has a scheduler. `scripts/sync-antigravity.py` maps `/loop 5m /babysit <x>` to its `schedule` tool (`CronExpression: "*/5 * * * *"`, `Prompt: "/babysit <x>"`) and the loop stop to `manage_task` list, then kill.
+
+Codex has no scheduler, so `scripts/codex_babysit_loop.py <x>` stands in for the loop. Start it from inside Codex: it reads `CODEX_THREAD_ID`, and it needs network, so the start runs with escalated permissions. It runs detached and polls every 5 minutes with `babysit_poll.py`. On `changed` it queues `$babysit <x>` plus the poll line into the thread with `codex queue --resume`, so the turn runs whether or not a TUI is attached. `--stop <x>` ends it, and it exits on its own after 72 hours. Its pid files and logs live in `~/.codex/babysit-loops/`.
+
 ## Recommended bring-up
 
 ```bash
@@ -39,4 +45,4 @@ claude -p "/babysit"                          # one-shot, observe
 
 ## Files
 
-`commands/babysit.md` (dispatcher: poll line, idle/busy/full-run rules, loop stop), `config/babysit-procedure.md` (full procedure the subagent runs), `scripts/babysit_poll.py` (fingerprint; state in `$TMPDIR/claude-babysit-poll/`; tests `scripts/test_babysit_poll.py`). All stowed under `~/.claude/`.
+`commands/babysit.md` (dispatcher: poll line, idle/busy/full-run rules, loop stop), `config/babysit-procedure.md` (full procedure the subagent runs), `scripts/babysit_poll.py` (fingerprint; state in `$TMPDIR/claude-babysit-poll/`; tests `scripts/test_babysit_poll.py`), `scripts/codex_babysit_loop.py` (Codex loop; tests `hooks/test_codex_babysit_loop.py`). All stowed under `~/.claude/`.

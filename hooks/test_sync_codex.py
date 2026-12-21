@@ -225,4 +225,8 @@ def test_babysit_spawns_a_codex_subagent():
     babysit = out[Path("skills/babysit/SKILL.md")]
     assert "spawn_agent" in babysit
     assert "subagent_type" not in babysit
-    assert "**Stop the loop**" not in babysit
+    assert "codex_babysit_loop.py --stop" in babysit
+    assert "use that line and skip the poll" in babysit
+    assert "Use an available scheduler" not in babysit
+    guide = mod.guidance("rules\n", "a,b")
+    assert "codex_babysit_loop.py" in guide and "Never claim a loop" not in guide

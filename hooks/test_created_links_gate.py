@@ -173,23 +173,28 @@ for tool, inp in (
     )
     assert run(path, sid=f"start-{tool}") is None, tool
 
-# a host with no scheduler (codex) runs babysit once: its poll in Bash counts as a start
-path = write(
-    "start-oneshot",
-    [
-        prompt("open the MR"),
-        use("u1", "Bash", {"command": "glab mr create --fill"}),
-        result("u1", GLAB_RESULT),
-        use(
-            "u2",
-            "Bash",
-            {"command": f'python3 ~/.claude/scripts/babysit_poll.py "{MR}"'},
-        ),
-        result("u2", "changed"),
-        say(f"opened\n\nremi!45 {MR}"),
-    ],
-)
-assert run(path, sid="start-oneshot") is None
+# codex has no scheduler: starting codex_babysit_loop.py counts, a bare one-shot poll does not
+for name, script, blocked in (
+    ("start-codex-loop", "codex_babysit_loop.py", False),
+    ("start-oneshot", "babysit_poll.py", True),
+):
+    path = write(
+        name,
+        [
+            prompt("open the MR"),
+            use("u1", "Bash", {"command": "glab mr create --fill"}),
+            result("u1", GLAB_RESULT),
+            use(
+                "u2", "Bash", {"command": f'python3 ~/.claude/scripts/{script} "{MR}"'}
+            ),
+            result("u2", "ok"),
+            say(f"opened\n\nremi!45 {MR}"),
+        ],
+    )
+    out = run(path, sid=name)
+    assert (out is not None) == blocked, (name, out)
+    if blocked:
+        assert out and "codex_babysit_loop.py" in out["reason"], out
 
 # a personal-repo PR never needs babysit
 MINE = "https://github.com/bearded-giant/doit/pull/3"
