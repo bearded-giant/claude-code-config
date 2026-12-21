@@ -173,6 +173,24 @@ for tool, inp in (
     )
     assert run(path, sid=f"start-{tool}") is None, tool
 
+# a host with no scheduler (codex) runs babysit once: its poll in Bash counts as a start
+path = write(
+    "start-oneshot",
+    [
+        prompt("open the MR"),
+        use("u1", "Bash", {"command": "glab mr create --fill"}),
+        result("u1", GLAB_RESULT),
+        use(
+            "u2",
+            "Bash",
+            {"command": f'python3 ~/.claude/scripts/babysit_poll.py "{MR}"'},
+        ),
+        result("u2", "changed"),
+        say(f"opened\n\nremi!45 {MR}"),
+    ],
+)
+assert run(path, sid="start-oneshot") is None
+
 # a personal-repo PR never needs babysit
 MINE = "https://github.com/bearded-giant/doit/pull/3"
 path = write(

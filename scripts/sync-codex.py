@@ -163,6 +163,10 @@ def components(roots, settings, names, agents):
             )
             body = re.sub(r"\bAskUserQuestion\b", "the Codex user-input tool", body)
             body = body.replace("`model: sonnet`", "inherit the current model")
+            body = body.replace(
+                "Agent tool, `subagent_type: general-purpose`",
+                '`spawn_agent` with `agent_type: "default"`',
+            )
             if name == "babysit":
                 body = re.sub(r" The poll already ran:.*", "", body)
                 body = body.partition("**Stop the loop**")[0] + (

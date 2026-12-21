@@ -218,3 +218,11 @@ def test_hooks_replace_missing_python(tmp_path, monkeypatch):
         patch.setattr(mod.sys, "executable", str(tmp_path / "missing/python3.11"))
         stale = mod.merge_hooks({}, tmp_path)
     assert mod.merge_hooks(json.loads(stale), tmp_path) == mod.merge_hooks({}, tmp_path)
+
+
+def test_babysit_spawns_a_codex_subagent():
+    out = dict(mod.components([("", REPO)], {}, set(), set()))
+    babysit = out[Path("skills/babysit/SKILL.md")]
+    assert "spawn_agent" in babysit
+    assert "subagent_type" not in babysit
+    assert "**Stop the loop**" not in babysit

@@ -184,8 +184,13 @@ def scan_records(records, seen_before):
                         b.get("input") or {},
                         idx,
                     )
-                    if b.get("name") in BABYSIT_TOOLS and "babysit" in json.dumps(
-                        b.get("input")
+                    if (
+                        b.get("name") in BABYSIT_TOOLS
+                        and "babysit" in json.dumps(b.get("input"))
+                    ) or (
+                        # codex has no scheduler: a one-shot babysit shows only as its poll
+                        b.get("name") == "Bash"
+                        and "babysit_poll.py" in json.dumps(b.get("input"))
                     ):
                         babysat = True
                     if armed:
@@ -302,7 +307,8 @@ def reason(missing, unwatched):
         mrs = "\n".join(f"  {label} {url}" for label, url in unwatched)
         out.append(
             f"created_links_gate: this turn opened these MRs/PRs and started no babysit loop:\n{mrs}\n"
-            "Start `/loop 5m /babysit <worktree path or MR url>` for each now (CLAUDE.md git_rules)."
+            "Start `/loop 5m /babysit <worktree path or MR url>` for each now (CLAUDE.md git_rules); "
+            "on Codex, which has no scheduler, run `$babysit <MR url>` once for each."
         )
     if missing:
         lines = "\n".join(f"  {label} {url}" for label, url in missing)
