@@ -139,6 +139,19 @@ Description = hypothesis. Test it.
 
 `wrong` / `misleading` / `partial` → finding (`source: claim`) only when the gap changes what a reviewer would do. `confirmed` earns no line.
 
+### Plan check
+
+Runs when the MR carries a piece of a planned feature: the branch's `in_progress` feature has a `plan.md`, or the prompt names one. Skip otherwise. Mandatory when the piece's task line carries `(review: cross-model)` (`feature-management` `### Flagged pieces`).
+
+1. Find the plan step the MR implements: the task line's `(mr …)` tag, else title and files. Read its `Assumes`, `Released alone`, `Keeps` and `Review` lines, and the feature's `facts.md`.
+2. `Assumes`: every entry has a test in the diff or a recorded run in `facts.md`. One still `read` → finding, sev 3; sev 4 when the step breaks if it is false.
+3. Framework contracts: for every hook, option, config key or call the diff adds to a framework or third-party object, read that object's doc comment, types or dispatch source at the pinned version. Name what else it changes: a default it replaces, a fallback it turns off, an order it changes. An effect neither plan nor diff handles → finding. The plan never listed it → say so (`source: plan`).
+4. `Released alone`: for each surface the diff adds or opens (tool, route, page, cron, flag), walk it under what production holds when this MR merges: the keys its release workflow syncs, its flags, rows that cannot exist yet. A path that dead-ends or errors → finding.
+5. `Keeps`: every listed behavior has a passing test at head. A behavior of a touched module with no test → finding, sev 3 tests.
+6. Review replies: each author reply on a resolved thread that claims a behavior ("now retries", "rethrows") is traced through the runtime: who catches the throw, who retries. A claim with no effect → finding (`source: claim`).
+
+A plan step with none of the four lines (a plan older than them) → run items 3, 4 and 6 from the diff alone and say the plan lists nothing.
+
 ### Score + report
 
 Verification pass + scoring as local mode. Nothing fixed; dispositions only drive rating. Rating for reviewer: SHIP IT = approve, NEEDS WORK = comment, BLOCK = request changes.
@@ -148,6 +161,7 @@ Reply ONLY:
 ```
 Rating: NEEDS WORK · greptile 4/5 @ a1b2c3d4 (head e5f6a7b8, stale)
 Claims: 5 checked, 1 wrong, 1 misleading
+Plan: auth-jwt step 3, 2 assumptions, 1 unproven
 
 ## Findings
 - [sev:4 conf:0.92] src/auth/jwt.py:88: expiry compares with `<`, rejects boundary second. Use `<=`. (greptile)

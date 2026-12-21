@@ -100,6 +100,8 @@ Title: use the most recent commit subject (or the branch's primary commit subjec
 
 Paired MRs that must deploy in sequence (one breaks or degrades if it ships before its partner): open the one that deploys later as Draft (`glab mr create --draft`, `gh pr create --draft`), so it cannot merge before its partner ships. The user marks it ready. A pair that can deploy in either order opens ready, customcheckout included: Draft buys nothing there, and babysit stops its loop on a Draft MR.
 
+Flagged piece (its task line carries `(review: cross-model)`; `feature-management` `### Flagged pieces`): open it as Draft the same way, so no auto-merge lands it before the cross-model check. The session that runs that check marks it ready. Step 5 says so in one line above the URL: `draft: waits on the cross-model check (/grill <url>)`.
+
 If the MR/PR already exists for this branch: skip creation, capture the existing URL.
 
 GitHub twin: also open the GitHub PR (`gh pr create -R <owner/repo from the github remote> --base <mr_base_branch> --head <current-branch> --title "<subject>" --body-file <path-from-step-3>`) for Greptile and the preview; babysit works that PR either way. It auto-closes as merged once `main` is pushed to `github`. Then, only when the repos.csv note also says `merge: github`: `gh pr merge <n> -R <owner/repo> --auto --squash` and skip the GitLab MR (GitHub is the merge path there; GitLab `main` follows by mirror). Without that note the GitLab MR stays the merge path and the PR is never armed: a GitHub merge would fork `main`, since GitLab `main` takes pushes only from "Gitlab Integrations".

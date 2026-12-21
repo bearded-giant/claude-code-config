@@ -228,6 +228,7 @@ One markdown file holds a session's work list. No doit repo list, no doit MCP. d
 | `(sha abc1234)` | the commit that landed it, when no MR |
 | `(me: daily <id>)` | waits on an action only the user can do; `<id>` is what `owe.py add` printed |
 | `(decide: <doc path>)` | waits on a decision the user deferred; that doc's `## Open Questions for User` holds it |
+| `(review: cross-model)` | the plan flagged the piece (`Review: cross-model`): its MR/PR opens as Draft and waits for the check in `### Flagged pieces` |
 
 - Order is file order: the first open line is next. `/burn` takes it. To change priority, move the line; its handle stays.
 
@@ -245,6 +246,10 @@ One markdown file holds a session's work list. No doit repo list, no doit MCP. d
 - Dropped (won't-fix, MR closed unmerged, superseded, target gone): close it, strike the text, append the reason: `- [x] 2.4 ~~wire retries~~ WONTFIX superseded by 2.6`.
 - Never delete a line: the archived file is the record giantmem searches.
 - `hooks/tasks_md_gate.py` (Stop) blocks once when a turn commits and this file was not touched.
+
+### Flagged pieces
+
+A plan step with `Review: cross-model` (`/plan-feature`: a framework integration point, auth, money, a migration, the release pipeline) puts `(review: cross-model)` on its task line. Its MR/PR opens as Draft (`ship-it` step 4), so no auto-merge lands it before the check. The check is `grill` MR mode on the MR/PR URL, whose `### Plan check` holds the fixed list, run by a model of another family than the one that built the piece: a Claude session or subagent (`model: "opus"`) for a piece a Gemini model built, since the check reads framework source and runs tests. Rating SHIP IT → the session that ran the check marks the MR/PR ready and starts its babysit loop. Any other rating → the findings go back to the building session, or are fixed where they were found, and the check runs again on the new head. An unflagged piece gets no such check: pipeline Greptile and babysit own it.
 
 ### Deferred decisions
 
