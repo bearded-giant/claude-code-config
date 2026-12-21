@@ -248,3 +248,21 @@ def test_find_missed_enabled_user_plugins_picks_user_entry_after_project(tmp_pat
         settings, installed, tmp_path / "imported"
     )
     assert found == [bq_v2]
+
+
+def test_command_skills_translate_claude_only_tools():
+    mod = load_sync()
+    skills = mod.build_command_skills(REPO)
+    babysit = skills["babysit"]
+    assert "Antigravity host" in babysit
+    for agy_tool in ("invoke_subagent", "manage_task", "schedule", "DurationSeconds"):
+        assert agy_tool in babysit
+    assert babysit.index("Antigravity host") < babysit.index("Poll:")
+    assert "Antigravity host" not in skills["ws-init"]
+    rules = mod.split_claude_md(
+        (REPO / "CLAUDE.md").read_text(encoding="utf-8"),
+        (REPO / "config" / "repos.csv").read_text(encoding="utf-8"),
+    )
+    tools_rule = rules["30-git-and-tools.md"]
+    assert 'CronExpression: "*/5 * * * *"' in tools_rule
+    assert "`manage_task`" in tools_rule

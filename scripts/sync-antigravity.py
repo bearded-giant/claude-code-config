@@ -104,14 +104,32 @@ Where global rules or skills name Claude Code tools or slash commands, use the A
 | `Bash` | `run_command` |
 | `AskUserQuestion` | `ask_question` |
 | `Task` / `Agent` subagents | `invoke_subagent` |
-| `/loop <interval> <cmd>` | `schedule` tool / `/schedule` |
+| `/loop 5m <cmd>`, `loop` skill, `CronCreate` | `schedule` with `CronExpression: "*/5 * * * *"`, `Prompt: "<cmd>"`; leave `MaxIterations` and `IsDaemon` unset |
+| `CronList` / `CronDelete` | `manage_task` `Action: "list"`, then `Action: "kill"` with the matching `TaskId` |
+| `ScheduleWakeup` N seconds | `schedule` with `DurationSeconds: N`, same prompt; `stop: true` = schedule nothing |
+| `ToolSearch` (deferred tools) | not needed; Antigravity tools load up front |
 | Saved JS workflows (`/swarm`, `/swarm-exec`) | Native `/swarm` and `run_workflow` (Python) |
+
+A rule or skill that has the session start `/loop 5m /babysit <x>` means: call `schedule` yourself that turn. Never send the user to a Claude Code session to run `/loop`.
 
 ## Subagent & Context Hygiene
 
 - Check `=== CLAUDE AUTO-MEMORY ===` (`MEMORY.md`) injected at `SessionStart` and `read_file` relevant topic files in that memory directory before probing live infra, Splunk indexes, ports, beta flags, or DB connection paths by trial and error.
 - Delegate parallel cross-repo searches or wide traces that would flood main context to `invoke_subagent`: `research` (`Model: "flash"` for mechanical search, `"inherit"` for deep synthesis) for read-only discovery, `debugger` for wide multi-file traces, `incident-investigator` for Watchtower/Splunk/Sentry triage. Never spawn a subagent for a single-file edit, a one-shot command, or a direct read of a named file.
 - Keep main context lean: search first, then `read_file` targeted `StartLine`/`EndLine` ranges on files over ~500 lines instead of whole-file reads; for index-only `CLAUDE.md` TOCs, read only the section line range your task needs.
+"""
+
+CLAUDE_ONLY_TOOLS = re.compile(
+    r"\b(ScheduleWakeup|CronCreate|CronList|CronDelete|ToolSearch|subagent_type)\b"
+)
+
+AGY_COMMAND_NOTE = """> Antigravity host: this skill names Claude Code tools. Use these instead:
+> - `Agent` with `subagent_type` → `invoke_subagent`; `model: sonnet` → `Model: "inherit"`, opus → `"pro"`, haiku → `"flash"`.
+> - `ToolSearch` → skip; tools are already loaded.
+> - Start a loop (`/loop 5m <cmd>`) → `schedule` with `CronExpression: "*/5 * * * *"`, `Prompt: "<cmd>"`; leave `MaxIterations` and `IsDaemon` unset.
+> - `CronList` then `CronDelete` → `manage_task` `Action: "list"`, then `Action: "kill"` with the `TaskId` of the cron whose prompt is this invocation, never another one.
+> - `ScheduleWakeup` N seconds → `schedule` with `DurationSeconds: N` and this invocation as `Prompt`; `stop: true` → schedule nothing.
+
 """
 
 MODEL_MAP = {
@@ -302,6 +320,8 @@ def build_command_skills(repo_dir: Path) -> dict[str, str]:
         )
         adapted = re.sub(r"\bAskUserQuestion\b", "ask_question", adapted)
         prefix = f"Arguments: `{hint}`\n\n" if hint else ""
+        if CLAUDE_ONLY_TOOLS.search(adapted):
+            prefix += AGY_COMMAND_NOTE
         content = (
             f"---\nname: {name}\ndescription: {yaml_quote(desc)}\n---\n"
             f"{MARKER}\n\n{prefix}{adapted.lstrip()}"
