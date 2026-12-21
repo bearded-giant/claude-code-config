@@ -10,7 +10,7 @@
     "min_publish_gap": 300,
     "repos": [
       {
-        "slug": "RechargePayments/ai-reports",
+        "slug": "RechargePayments/haku-reporting",
         "checkout": "/Users/bryan/dev/ai/ai-reports-wt/main",
         "healthz": "https://slayer.recharge-ai.app/healthz"
       }
