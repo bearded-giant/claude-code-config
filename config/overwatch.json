@@ -12,7 +12,7 @@
       {
         "slug": "RechargePayments/haku-reporting",
         "checkout": "/Users/bryan/dev/ai/ai-reports-wt/main",
-        "healthz": "https://slayer.recharge-ai.app/healthz"
+        "healthz": "https://hakulab.ai/healthz"
       }
     ],
     "tick": {
@@ -20,7 +20,7 @@
       "model": "o",
       "heartbeat_minutes": 60,
       "mcp": [
-        "slayer-staff"
+        "haku-admin"
       ]
     }
   }
