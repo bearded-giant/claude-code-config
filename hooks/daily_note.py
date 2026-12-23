@@ -19,6 +19,7 @@ SESSIONS = "## CLAUDE SESSIONS"
 LINKS = "## CLAUDE LINKS"
 SKIP_DIRS = {DAILY_DIR, "templates", ".obsidian", ".trash"}
 ARTIFACT_URL = re.compile(r"https://claude\.ai/[\w./-]*artifact/[\w-]+")
+NOTION_URL = re.compile(r"https://(?:app|www)\.notion\.(?:com|so)/[\w/-]*[0-9a-f]{32}")
 TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 SUBST = re.compile(r"\{\{?\s*(yesterday|tomorrow|date|time|title)\s*\}?\}")
 
@@ -195,6 +196,23 @@ def artifact_link(data):
     return ("artifact", f"[{title}]({url})", url)
 
 
+def notion_links(data):
+    ti = data.get("tool_input") or {}
+    if ti.get("parent") == "memory":
+        return []
+    urls = list(
+        dict.fromkeys(NOTION_URL.findall(json.dumps(data.get("tool_response"))))
+    )
+    titles = [
+        (p.get("properties") or {}).get("Title")
+        or (p.get("properties") or {}).get("title")
+        for p in ti.get("pages") or []
+    ]
+    if len(urls) != len(titles):
+        titles = [None] * len(urls)
+    return [("notion", f"[{t or 'page'}]({u})", u) for t, u in zip(titles, urls)]
+
+
 def bash_vault_paths(data):
     cmd = (data.get("tool_input") or {}).get("command") or ""
     if "note.py" not in cmd or " new" not in cmd:
@@ -211,6 +229,8 @@ def links_for(data):
     if tool == "Artifact":
         found = artifact_link(data)
         return [found] if found else []
+    if (tool or "").endswith("notion-create-pages"):
+        return notion_links(data)
     if tool == "Bash":
         paths = bash_vault_paths(data)
     elif tool in ("Write", "Edit", "MultiEdit"):

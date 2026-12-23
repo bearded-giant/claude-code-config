@@ -139,6 +139,23 @@ def main() -> None:
         )
         assert "s:abcdef12" in links
 
+        page = "https://app.notion.com/p/" + "0f" * 16
+        made = {
+            **base,
+            "hook_event_name": "PostToolUse",
+            "tool_name": "mcp__plugin_Notion_notion__notion-create-pages",
+            "tool_input": {"pages": [{"properties": {"Title": "Login design"}}]},
+            "tool_response": [
+                {
+                    "type": "text",
+                    "text": json.dumps({"pages": [{"url": page + "?pvs=204"}]}),
+                }
+            ],
+        }
+        run(made)
+        run(made)
+        assert today_text().count(f"notion [Login design]({page})") == 1
+
         # reads, asset uploads, and failed publishes log nothing
         run({**art, "tool_input": {"action": "read", "url": "x"}})
         run(

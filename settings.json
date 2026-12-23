@@ -205,6 +205,16 @@
         ]
       },
       {
+        "matcher": "mcp__.*__notion-(create-pages|update-page|create-attachment)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/notion_gate.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "Artifact|mcp__artifacts-hub__publish_artifact|mcp__artifacts-hub__import_artifact",
         "hooks": [
           {
@@ -282,7 +292,7 @@
         ]
       },
       {
-        "matcher": "Artifact",
+        "matcher": "Artifact|mcp__.*__notion-create-pages",
         "hooks": [
           {
             "type": "command",

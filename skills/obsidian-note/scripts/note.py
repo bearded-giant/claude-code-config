@@ -18,6 +18,8 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
+import notion_docs
+
 AREAS = [
     "auth",
     "ai-tooling",
@@ -118,7 +120,117 @@ def unique_path(area_dir, base, created, ext=".md"):
     return path
 
 
+def in_notion(a, project):
+    return (
+        project in notion_docs.projects()
+        and a.area != "security"
+        and not getattr(a, "key", None)
+        and not (a.body_file or "").lower().endswith((".html", ".htm"))
+        and not getattr(a, "local", False)
+    )
+
+
+def set_fm(path, **values):
+    text = path.read_text(encoding="utf-8")
+    span = fm_span(text)
+    if not span:
+        sys.exit(f"no frontmatter in {path}")
+    start, end = span
+    lines = text[start:end].splitlines()
+    for k, v in values.items():
+        lines = [ln for ln in lines if not ln.startswith(f"{k}:")] + [f"{k}: {v}"]
+    path.write_text(text[:start] + "\n".join(lines) + text[end:], encoding="utf-8")
+
+
+def cmd_push(a):
+    path = Path(a.note).expanduser()
+    fm = parse_fm(path)
+    if not fm:
+        sys.exit(f"no frontmatter in {path}")
+
+    def first(k):
+        return (fm.get(k) or [""])[0]
+
+    if first("project") not in notion_docs.projects():
+        sys.exit(f"project `{first('project')}` is not in config/notion-docs.json")
+    if first("area") == "security" or path.suffix != ".md":
+        sys.exit("security notes and html notes stay out of Notion")
+    doc = {
+        "title": first("title"),
+        "slug": path.stem,
+        "project": first("project"),
+        "kind": getattr(a, "kind", None),
+        "summary": getattr(a, "summary", None),
+        "status": getattr(a, "doc_status", None),
+        "hub": first("artifact_hub"),
+    }
+    text = path.read_text(encoding="utf-8")
+    body = text[fm_span(text)[1] + len("\n---") :]
+    url = notion_url(path)
+    try:
+        if not url:
+            if not doc["kind"]:
+                sys.exit("first push needs --kind")
+            doc["status"] = doc["status"] or "Current"
+            url = notion_docs.create(doc, body)
+        elif notion_docs.edited_since(url, notion_synced(path)):
+            sys.exit(f"edited in Notion since the last sync: note.py pull {path}")
+        else:
+            notion_docs.replace(url, doc, body)
+    except notion_docs.NotionError as exc:
+        sys.exit(f"not in Notion: {exc}. Retry: note.py push {path}")
+    set_fm(path, notion=url, notion_synced=now_iso())
+    print(url)
+    return url
+
+
+def fm_value(path, key):
+    text = path.read_text(encoding="utf-8")
+    span = fm_span(text)
+    found = span and re.search(
+        rf"^{key}: *(\S+)", text[span[0] : span[1]], re.MULTILINE
+    )
+    return found[1] if found else ""
+
+
+def notion_url(path):
+    return fm_value(path, "notion")
+
+
+def notion_synced(path):
+    return fm_value(path, "notion_synced")
+
+
+def cmd_pull(a):
+    path = Path(a.note).expanduser()
+    url = notion_url(path)
+    if not url:
+        sys.exit(f"{path} has no notion: url")
+    try:
+        body = notion_docs.fetch(url)
+    except notion_docs.NotionError as exc:
+        sys.exit(str(exc))
+    text = path.read_text(encoding="utf-8")
+    end = fm_span(text)[1] + len("\n---")
+    title = (parse_fm(path) or {})["title"][0]
+    log = re.search(r"^## Artifact revisions\s*$.*", text, re.MULTILINE | re.DOTALL)
+    tail = f"\n{log[0].strip()}\n" if log else ""
+    path.write_text(
+        f"{text[:end]}\n\n# {title}\n\n{body.strip()}\n{tail}", encoding="utf-8"
+    )
+    set_fm(path, notion_synced=now_iso())
+    print(path)
+    return path
+
+
 def cmd_new(a):
+    project = a.project or default_project(os.getcwd())
+    notion = in_notion(a, project)
+    if notion and not getattr(a, "kind", None):
+        sys.exit(
+            f"{project} docs go to Notion: pass --kind ({', '.join(notion_docs.KINDS)})"
+            " and --summary, or --local for a working note or tracker"
+        )
     body = (
         Path(a.body_file).read_text(encoding="utf-8")
         if a.body_file
@@ -126,7 +238,6 @@ def cmd_new(a):
     )
     body = body.strip()
     created = a.created or now_iso()
-    project = a.project or default_project(os.getcwd())
     area_dir = vault() / "areas" / project
     area_dir.mkdir(parents=True, exist_ok=True)
     key = getattr(a, "key", None)
@@ -165,7 +276,13 @@ def cmd_new(a):
         heading = "" if body.startswith("# ") else f"# {a.title}\n\n"
         text = f"{fm}\n\n{heading}{body}\n"
     path.write_text(text, encoding="utf-8")
-    print(path)
+    print(path, flush=True)
+    if notion:
+        try:
+            cmd_push(argparse.Namespace(**{**vars(a), "note": str(path)}))
+        except SystemExit as exc:
+            # the note is on disk; a non-zero exit would keep it out of the daily log
+            print(exc, file=sys.stderr)
     return path
 
 
@@ -1189,6 +1306,18 @@ def main(argv=None):
         type=key_arg,
         help="ticket key; prefixes the filename, adds ticket/rev/modified",
     )
+    n.add_argument("--kind", choices=notion_docs.KINDS, help="Notion Docs kind")
+    n.add_argument("--summary", help="Notion: the answer in one sentence")
+    n.add_argument(
+        "--local", action="store_true", help="keep it on disk only, never in Notion"
+    )
+    p = sub.add_parser("push", help="create or update the note's Notion page")
+    p.add_argument("note")
+    p.add_argument("--kind", choices=notion_docs.KINDS)
+    p.add_argument("--summary")
+    p.add_argument("--doc-status", choices=notion_docs.DOC_STATUSES)
+    g = sub.add_parser("pull", help="refresh the local copy from Notion")
+    g.add_argument("note")
     l = sub.add_parser("list")
     l.add_argument("--area", choices=AREAS)
     l.add_argument("--project")
@@ -1244,6 +1373,10 @@ def main(argv=None):
         return self_test()
     if a.cmd == "new":
         return cmd_new(a)
+    if a.cmd == "push":
+        return cmd_push(a)
+    if a.cmd == "pull":
+        return cmd_pull(a)
     if a.cmd == "list":
         return cmd_list(a)
     if a.cmd == "projects":

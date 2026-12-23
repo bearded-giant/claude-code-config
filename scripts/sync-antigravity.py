@@ -431,12 +431,13 @@ def build_hooks_config(repo_dir: Path) -> dict:
                     "matcher": (
                         "run_command|call_mcp_tool|.*slack_send_message.*|"
                         ".*slack_schedule_message.*|.*addCommentToJiraIssue.*|"
-                        ".*publish_artifact.*|.*import_artifact.*"
+                        ".*publish_artifact.*|.*import_artifact.*|"
+                        ".*notion-create-pages.*|.*notion-update-page.*"
                     ),
                     "hooks": [
                         {
                             "type": "command",
-                            "command": f"python3 {adapter} --event PreToolUse artifact_gate voice_gate",
+                            "command": f"python3 {adapter} --event PreToolUse artifact_gate notion_gate voice_gate",
                             "timeout": 20,
                         }
                     ],

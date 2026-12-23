@@ -10,6 +10,7 @@ Vault = `~/Recharge-Notes`, the only vault Claude writes; "the vault", "write to
 
 | Ask | Format |
 |---|---|
+| Any doc in a Notion pilot project (`## Notion`), unless the user says html | markdown |
 | User asks for a doc: "create vault doc", "vault doc", "create html doc", "publish", "write this up", any doc ask naming no format | HTML |
 | "create vault md", "vault md", "as markdown", "md note" | markdown |
 | No doc ask: Claude starts the note on its own mid-task (design note, working notes, findings, research) | markdown |
@@ -131,6 +132,25 @@ python3 ~/.claude/skills/obsidian-note/scripts/note.py status <note.md> ready   
 ```
 
 `bump`: `rev` +1, `modified` = now. `status`: sets `status`, `modified` = now, `rev` unchanged. Ticket notes carry no revision log; the `sec-ticket` skill keeps it on the doit list. A note without `rev:` whose filename starts with a ticket key (legacy `pe-1527-review-...`) gains `ticket`, `rev: 2`, `modified`, `status: new` on its first bump; any other note without `rev:` exits non-zero, and so does `status`.
+
+## Notion
+
+Pilot: docs of the projects in `config/notion-docs.json` live in the Notion `Docs` database, with a copy on disk that `list`, grep, giantmem and the hub build read. One rule: a person reads it next month, Notion; the next session or a hook reads it, disk only.
+
+```bash
+python3 ~/.claude/skills/obsidian-note/scripts/note.py new --title "..." --area ai-tooling --kind Design --summary "the answer in one sentence" --body-file "$SCRATCH/body.md"
+python3 ~/.claude/skills/obsidian-note/scripts/note.py pull <note.md>   # before editing
+python3 ~/.claude/skills/obsidian-note/scripts/note.py push <note.md>   # after editing; --kind, --summary, --doc-status change the properties
+```
+
+- `new` in a pilot project needs `--kind`: Design, Runbook, Reference, Decision, Research, Review, Incident. It prints the path, then the Notion URL. Report both.
+- `--local` keeps a note on disk: trackers a loop rewrites, working notes, anything a hook or config reads by path.
+- Never sent: `security` notes, `--key` ticket notes, html, text matching a credential pattern.
+- `push` refuses when the page was edited in Notion since the last sync; `pull` first, then redo the edit. `pull` leaves the file alone when Notion returns a truncated page.
+- A failed send leaves the note on disk and prints the `push` line to retry.
+- Token: internal connection with access to `Library` only, in the keychain as `notion-docs` (or `NOTION_DOCS_TOKEN`).
+- Through the Notion MCP instead: parent = the `docs` id in the config, with Title, Project, Kind, Status, Summary. `hooks/notion_gate.py` blocks a page with no parent, a Docs row with no Project or Kind, and any credential.
+- Add a project: a row in the Notion `Projects` database, its page id in `config/notion-docs.json`.
 
 ## Link to an artifact
 
