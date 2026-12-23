@@ -1,4 +1,5 @@
-import datetime
+import hashlib
+import html
 import importlib.util
 import json
 import os
@@ -21,8 +22,6 @@ KINDS = (
 )
 DOC_STATUSES = ("Draft", "Current", "Superseded")
 KEYCHAIN = "notion-docs"
-# the api stamps last_edited_time to the minute
-SLACK = datetime.timedelta(seconds=90)
 
 
 class NotionError(Exception):
@@ -81,12 +80,42 @@ def projects():
     return gate().config()["projects"]
 
 
+FENCE = re.compile(r"(^(`{3,}|~{3,})[^\n]*\n.*?^\2[^\n]*$)", re.MULTILINE | re.DOTALL)
+
+
+def prose(markdown, change):
+    out, last = [], 0
+    for m in FENCE.finditer(markdown):
+        out += [change(markdown[last : m.start()]), m[0]]
+        last = m.end()
+    return "".join(out + [change(markdown[last:])])
+
+
+def incoming(markdown):
+    def change(part):
+        part = re.sub(
+            r"<code>([^`]*?)</code>", lambda m: f"`{html.unescape(m[1])}`", part
+        )
+        part = re.sub(r"<b>(.*?)</b>", r"**\1**", part)
+        part = re.sub(r"<i>(.*?)</i>", r"*\1*", part)
+        return re.sub(
+            r"^\|(?: -+ \|)+$", lambda m: m[0].replace(" ", ""), part, flags=re.M
+        )
+
+    return prose(markdown, change)
+
+
 def outgoing(body):
     body = re.sub(r"\A\s*# [^\n]+\n+", "", body)
     body = re.split(r"^## Artifact revisions\s*$", body, flags=re.MULTILINE)[0]
-    return re.sub(
-        r"(?<!!)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]", lambda m: m[2] or m[1], body
-    ).strip()
+
+    def change(part):
+        part = re.sub(r"<!--.*?-->", "", part, flags=re.DOTALL)
+        return re.sub(
+            r"(?<!!)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]", lambda m: m[2] or m[1], part
+        )
+
+    return prose(body, change).strip()
 
 
 def text(value):
@@ -110,6 +139,14 @@ def properties(doc):
     return props
 
 
+def check_images(body):
+    found = re.search(r"!\[[^\]]*\]\((?!https?:)([^)\s]+)|!\[\[([^\]]+)\]\]", body)
+    if found:
+        raise NotionError(
+            f"local image {found[1] or found[2]} would be lost: use a mermaid block or a hosted url"
+        )
+
+
 def check(*parts):
     found = gate().secrets("\n".join(p for p in parts if p))
     if found:
@@ -124,6 +161,7 @@ def page_id(url):
 
 
 def create(doc, body):
+    check_images(body)
     body = outgoing(body)
     check(doc["title"], doc.get("summary"), body)
     page = call(
@@ -141,13 +179,12 @@ def create(doc, body):
     return page["url"]
 
 
-def edited_since(url, synced):
-    page = call("GET", f"/pages/{page_id(url)}")
-    last = datetime.datetime.fromisoformat(page["last_edited_time"])
-    return last > datetime.datetime.fromisoformat(synced) + SLACK
+def digest(markdown):
+    return hashlib.sha256(markdown.strip().encode()).hexdigest()[:12]
 
 
 def replace(url, doc, body):
+    check_images(body)
     body = outgoing(body)
     check(doc["title"], doc.get("summary"), body)
     call("PATCH", f"/pages/{page_id(url)}", {"properties": properties(doc)})

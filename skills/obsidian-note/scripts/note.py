@@ -173,13 +173,14 @@ def cmd_push(a):
                 sys.exit("first push needs --kind")
             doc["status"] = doc["status"] or "Current"
             url = notion_docs.create(doc, body)
-        elif notion_docs.edited_since(url, notion_synced(path)):
+        elif notion_docs.digest(notion_docs.fetch(url)) != fm_value(path, "notion_rev"):
             sys.exit(f"edited in Notion since the last sync: note.py pull {path}")
         else:
             notion_docs.replace(url, doc, body)
+        rev = notion_docs.digest(notion_docs.fetch(url))
     except notion_docs.NotionError as exc:
         sys.exit(f"not in Notion: {exc}. Retry: note.py push {path}")
-    set_fm(path, notion=url, notion_synced=now_iso())
+    set_fm(path, notion=url, notion_rev=rev)
     print(url)
     return url
 
@@ -197,10 +198,6 @@ def notion_url(path):
     return fm_value(path, "notion")
 
 
-def notion_synced(path):
-    return fm_value(path, "notion_synced")
-
-
 def cmd_pull(a):
     path = Path(a.note).expanduser()
     url = notion_url(path)
@@ -216,9 +213,10 @@ def cmd_pull(a):
     log = re.search(r"^## Artifact revisions\s*$.*", text, re.MULTILINE | re.DOTALL)
     tail = f"\n{log[0].strip()}\n" if log else ""
     path.write_text(
-        f"{text[:end]}\n\n# {title}\n\n{body.strip()}\n{tail}", encoding="utf-8"
+        f"{text[:end]}\n\n# {title}\n\n{notion_docs.incoming(body).strip()}\n{tail}",
+        encoding="utf-8",
     )
-    set_fm(path, notion_synced=now_iso())
+    set_fm(path, notion_rev=notion_docs.digest(body))
     print(path)
     return path
 

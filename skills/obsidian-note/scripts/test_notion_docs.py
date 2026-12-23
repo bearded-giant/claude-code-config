@@ -9,7 +9,7 @@ import notion_docs
 
 PAGE = "https://app.notion.com/p/" + "a" * 32
 calls = []
-state = {"edited": "2020-01-01T00:00:00.000Z", "markdown": "from notion", "fail": ""}
+state = {"markdown": "from notion", "fail": ""}
 
 
 def fake_call(method, path, body=None):
@@ -18,8 +18,6 @@ def fake_call(method, path, body=None):
     calls.append((method, path, body))
     if method == "GET" and path.endswith("/markdown"):
         return {"markdown": state["markdown"], "truncated": state.get("cut", False)}
-    if method == "GET":
-        return {"last_edited_time": state["edited"]}
     return {"url": PAGE}
 
 
@@ -50,7 +48,7 @@ def main():
         )
         path = Path(out[0])
         assert code is None and out[1] == PAGE and note.notion_url(path) == PAGE
-        sent = calls[-1][2]
+        sent = calls[-2][2]
         assert sent["markdown"] == "See that and plain."
         assert sent["properties"]["Kind"] == {"select": {"name": "Design"}}
         assert sent["properties"]["Status"] == {"select": {"name": "Current"}}
@@ -64,10 +62,10 @@ def main():
         assert len(calls) == n
 
         assert run("push", str(path))[2] is None
-        assert calls[-1][2]["replace_content"]["new_str"] == "See that and plain."
-        assert "Kind" not in calls[-2][2]["properties"]
+        assert calls[-2][2]["replace_content"]["new_str"] == "See that and plain."
+        assert "Kind" not in calls[-3][2]["properties"]
 
-        state["edited"] = "2999-01-01T00:00:00.000Z"
+        state["markdown"] = "edited in notion"
         n = len(calls)
         assert "note.py pull" in run("push", str(path))[2]
         assert [c[0] for c in calls[n:]] == ["GET"]
@@ -79,8 +77,12 @@ def main():
         state["cut"] = False
         assert run("pull", str(path))[2] is None
         text = path.read_text()
-        assert "from notion" in text and "See that" not in text and "- rev 1" in text
+        assert (
+            "edited in notion" in text and "See that" not in text and "- rev 1" in text
+        )
         assert text.count(f"notion: {PAGE}") == 1 and "\n# Old title\n" in text
+
+        assert run("push", str(path))[2] is None
 
         leak = Path(d, "leak.md")
         leak.write_text("glpat-" + "a" * 24)
@@ -89,10 +91,23 @@ def main():
         assert "GitLab token" in err and code is None and len(calls) == n
         assert Path(out[0]).exists()
 
+        leak.write_text("![Path](diagrams/p.png)")
+        n = len(calls)
+        _, err, _ = run(*new, str(leak), "--title", "Pic", "--kind", "Design")
+        assert "diagrams/p.png" in err and len(calls) == n
+
         state["fail"] = "HTTP 401"
         out, err, _ = run(*new, str(body), "--title", "Down", "--kind", "Design")
         assert "HTTP 401" in err and "note.py push" in err and Path(out[0]).exists()
         assert note.parse_fm(Path(out[0]))["title"] == ["Old title"]
+    fence = "```bash\n<code>x</code> <!-- keep --> [[y]]\n```"
+    back = f"Use <code>a_b &lt;id&gt;</code> <b>now</b>.\n\n| --- | --- |\n\n{fence}"
+    assert (
+        notion_docs.incoming(back) == f"Use `a_b <id>` **now**.\n\n|---|---|\n\n{fence}"
+    )
+    assert (
+        notion_docs.outgoing(f"a<!-- x\ny -->b [[c]]\n\n{fence}") == f"ab c\n\n{fence}"
+    )
     print("ok")
 
 

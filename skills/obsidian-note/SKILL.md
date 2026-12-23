@@ -145,7 +145,7 @@ python3 ~/.claude/skills/obsidian-note/scripts/note.py push <note.md>   # after 
 
 - `new` in a pilot project needs `--kind`: Design, Runbook, Reference, Decision, Research, Review, Incident. It prints the path, then the Notion URL. Report both.
 - `--local` keeps a note on disk: trackers a loop rewrites, working notes, anything a hook or config reads by path.
-- Never sent: `security` notes, `--key` ticket notes, html, text matching a credential pattern.
+- Never sent: `security` notes, `--key` ticket notes, html, text matching a credential pattern, a note with a local image (draw it as a mermaid block, Notion renders it, or link a hosted image).
 - `push` refuses when the page was edited in Notion since the last sync; `pull` first, then redo the edit. `pull` leaves the file alone when Notion returns a truncated page.
 - A failed send leaves the note on disk and prints the `push` line to retry.
 - Token: internal connection with access to `Library` only, in the keychain as `notion-docs` (or `NOTION_DOCS_TOKEN`).
