@@ -42,6 +42,23 @@ def slug(title):
     return re.sub(r"-+", "-", s).strip("-")
 
 
+def hook_module(name):
+    spec = importlib.util.spec_from_file_location(name, HOOKS / f"{name}.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def worktree_label(cwd, project):
+    prime = hook_module("tasks_prime")
+    root = prime.git_root(cwd)
+    if prime.vault_project(root) != project:
+        return ""
+    folder = prime.worktree_name(root)
+    return f"{project} > {folder}" if folder else project
+
+
 def default_project(cwd):
     root = subprocess.run(
         ["git", "-C", cwd, "rev-parse", "--show-toplevel"],
@@ -52,12 +69,7 @@ def default_project(cwd):
     if not root:
         sys.exit(f"{cwd} is not in a git repo: pass --project")
     # same resolver as the handoff hooks, so a repo's notes and handoffs share one folder
-    hook = Path(__file__).resolve().parents[3] / "hooks" / "tasks_prime.py"
-    spec = importlib.util.spec_from_file_location("tasks_prime", hook)
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.vault_project(root)
+    return hook_module("tasks_prime").vault_project(root)
 
 
 PROJECT_RE = re.compile(r"^[a-z0-9]+([.-][a-z0-9]+)*$")
@@ -167,6 +179,7 @@ def cmd_push(a):
         "created": first("created"),
         "updated": now_iso(),
         "tags": [t for t in fm.get("tags", []) if t != "claude"],
+        "worktree": first("worktree"),
     }
     text = path.read_text(encoding="utf-8")
     body = text[fm_span(text)[1] + len("\n---") :]
@@ -176,11 +189,17 @@ def cmd_push(a):
             if not doc["kind"]:
                 sys.exit("first push needs --kind")
             doc["status"] = doc["status"] or "Current"
-            url = notion_docs.create(doc, body)
+            url = notion_docs.create(doc, body, path)
         elif notion_docs.digest(notion_docs.fetch(url)) != fm_value(path, "notion_rev"):
             sys.exit(f"edited in Notion since the last sync: note.py pull {path}")
         else:
-            notion_docs.replace(url, doc, body)
+            try:
+                notion_docs.replace(url, doc, body, path)
+            except notion_docs.NotionError:
+                # the page is ours but half-written: record it so the retry is not read as someone's edit
+                half = notion_docs.digest(notion_docs.fetch(url))
+                set_fm(path, notion_rev=half)
+                raise
         rev = notion_docs.digest(notion_docs.fetch(url))
     except notion_docs.NotionError as exc:
         sys.exit(f"not in Notion: {exc}. Retry: note.py push {path}")
@@ -213,6 +232,11 @@ def cmd_pull(a):
         sys.exit(str(exc))
     text = path.read_text(encoding="utf-8")
     end = fm_span(text)[1] + len("\n---")
+    rev = notion_docs.digest(body)
+    try:
+        body = notion_docs.local_images(body, path, text[end:])
+    except notion_docs.NotionError as exc:
+        sys.exit(str(exc))
     title = (parse_fm(path) or {})["title"][0]
     log = re.search(r"^## Artifact revisions\s*$.*", text, re.MULTILINE | re.DOTALL)
     tail = f"\n{log[0].strip()}\n" if log else ""
@@ -220,7 +244,7 @@ def cmd_pull(a):
         f"{text[:end]}\n\n# {title}\n\n{notion_docs.incoming(body).strip()}\n{tail}",
         encoding="utf-8",
     )
-    set_fm(path, notion_rev=notion_docs.digest(body))
+    set_fm(path, notion_rev=rev)
     print(path)
     return path
 
@@ -280,6 +304,9 @@ def cmd_new(a):
     path.write_text(text, encoding="utf-8")
     print(path, flush=True)
     if notion:
+        label = worktree_label(os.getcwd(), project)
+        if label:
+            set_fm(path, worktree=label)
         try:
             cmd_push(argparse.Namespace(**{**vars(a), "note": str(path)}))
         except SystemExit as exc:

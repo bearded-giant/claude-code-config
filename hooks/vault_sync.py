@@ -13,14 +13,19 @@ from pathlib import Path
 SCRIPTS = (
     Path(__file__).resolve().parent.parent / "skills" / "obsidian-note" / "scripts"
 )
-sys.path.insert(0, str(SCRIPTS))
+sys.path[:0] = [str(SCRIPTS), str(Path(__file__).resolve().parent)]
 import note  # pylint: disable=wrong-import-position
 import notion_docs  # pylint: disable=wrong-import-position
+import tasks_prime  # pylint: disable=wrong-import-position
 
 STATE = Path(os.environ.get("VAULT_SYNC_STATE", "~/.cache/vault-sync")).expanduser()
 QUIET_SECONDS = 600
 MASS_CHANGE = 25
 RECENT_PROJECTS = 9
+NOW_WORKTREES = 9
+WORKTREE_COLUMNS = ("Name", "Branch", "Handoffs", "Active", "Status")
+SESSION_DAYS = 30
+TRANSCRIPTS = Path("~/.claude/projects").expanduser()
 
 
 def is_live():
@@ -97,7 +102,37 @@ def minute(value):
     return None if found is None else int(found // 60)
 
 
-def sync_projects(source):
+def add_worktree_view(page_id, source):
+    columns = notion_docs.call("GET", f"/data_sources/{source}")["properties"]
+    order = sorted(columns, key=lambda n: (*WORKTREE_COLUMNS, n).index(n))
+    notion_docs.call(
+        "POST",
+        "/views",
+        {
+            "create_database": {
+                "parent": {"type": "page_id", "page_id": page_id},
+                "show_data_source_title": False,
+            },
+            "data_source_id": source,
+            "name": "Worktrees",
+            "type": "table",
+            "filter": {"property": "Project", "relation": {"contains": page_id}},
+            "sorts": [{"property": "Active", "direction": "descending"}],
+            "configuration": {
+                "type": "table",
+                "properties": [
+                    {
+                        "property_id": columns[name]["id"],
+                        "visible": name in WORKTREE_COLUMNS,
+                    }
+                    for name in order
+                ],
+            },
+        },
+    )
+
+
+def sync_projects(source, tree_source):
     seen = activity()
     recent = sorted(seen, key=lambda p: epoch(seen[p][1]), reverse=True)
     recent = set(recent[:RECENT_PROJECTS])
@@ -129,10 +164,168 @@ def sync_projects(source):
             "POST", "/pages", {"parent": parent, "properties": props}
         )
         ids[name] = page["id"]
+        add_worktree_view(page["id"], tree_source)
     return ids
 
 
-def row(rel, path, projects):
+def session_dirs(now):
+    for folder in TRANSCRIPTS.iterdir():
+        files = [
+            f
+            for f in folder.glob("*.jsonl")
+            if f.exists() and not f.name.startswith("agent-")
+        ]
+        if not files:
+            continue
+        last = max(files, key=lambda f: f.stat().st_mtime)
+        when = last.stat().st_mtime
+        if now - when > SESSION_DAYS * 86400:
+            continue
+        with open(last, "rb") as fh:
+            head = b"".join(line for _, line in zip(range(40), fh))
+        cwd = re.search(rb'"cwd":"([^"]+)"', head)
+        if cwd and Path(cwd[1].decode()).is_dir():
+            yield cwd[1].decode(), when, last.stem
+
+
+def git(root, *args):
+    out = subprocess.run(
+        ["git", "-C", root, *args],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    return out.stdout.strip()
+
+
+def worktrees(now):
+    found = {}
+    for cwd, when, session in session_dirs(now):
+        root = git(cwd, "rev-parse", "--show-toplevel")
+        if root and when > found.get(root, {"active": 0})["active"]:
+            found[root] = {"active": when, "session": session}
+    for root, tree in found.items():
+        project = tasks_prime.vault_project(root)
+        folder = tasks_prime.worktree_name(root)
+        tree.update(
+            root=root,
+            project=project,
+            folder=folder or Path(root).name,
+            name=f"{project} > {folder}" if folder else project,
+            branch=git(root, "branch", "--show-current") or "detached",
+        )
+    return sorted(found.values(), key=lambda t: t["active"], reverse=True)
+
+
+def home_of(rel, path, trees):
+    project = rel.split("/")[0]
+    mine = [t for t in trees if t["project"] == project]
+    if "/features/" in rel:
+        names = {path.stem, note.fm_value(path, "feature")} - {""}
+        tests = (
+            lambda t: t["folder"] in names or t["branch"] in names,
+            lambda t: any(
+                Path(t["root"], ".giantmem", "features", n).is_dir() for n in names
+            ),
+        )
+    else:
+        tests = (lambda t: t["branch"].replace("/", "-") == path.stem,)
+    for test in tests:
+        for tree in mine:
+            if test(tree):
+                return tree
+    return None
+
+
+def tree_page(tree, current):
+    lines = [f"```bash\ncd {tree['root']} && claude --resume {tree['session']}\n```"]
+    if current:
+        text = current.read_text(encoding="utf-8")
+        body = text[note.fm_span(text)[1] + len("\n---") :]
+        when = note.fm_value(current, "updated")[:16].replace("T", " ")
+        lines += [f"## Handoff, {when}", notion_docs.outgoing(body)]
+    else:
+        lines.append("No ready handoff for this worktree.")
+    return "\n\n".join(lines)
+
+
+def sync_worktrees(source, trees, projects, homes):
+    ready = {}
+    for path, tree in homes:
+        if note.fm_value(path, "status") == "ready":
+            best = ready.get(tree["root"])
+            stamp = epoch(note.fm_value(path, "updated")) or 0
+            if not best or stamp > best[0]:
+                ready[tree["root"]] = (stamp, path)
+    have = {plain(p, "Path"): p for p in listed(source, "Path", "Rev", "Active", "Now")}
+    failed = {}
+    for spot, tree in enumerate(trees):
+        root, page = tree["root"], have.pop(tree["root"], None)
+        body = tree_page(tree, ready.get(root, (0, None))[1])
+        rev = notion_docs.digest(tree["name"] + tree["branch"] + body)
+        active = dt.datetime.fromtimestamp(tree["active"]).astimezone().isoformat()
+        props = {
+            "Active": notion_docs.date(active),
+            "Now": {"checkbox": spot < NOW_WORKTREES},
+        }
+        try:
+            notion_docs.check(body)
+            if page and plain(page, "Rev") == rev:
+                was = page["properties"]
+                same = minute((was["Active"]["date"] or {}).get("start")) == minute(
+                    active
+                )
+                if not same or was["Now"]["checkbox"] != (spot < NOW_WORKTREES):
+                    notion_docs.call(
+                        "PATCH", f"/pages/{page['id']}", {"properties": props}
+                    )
+                tree["id"] = page["id"]
+                continue
+            props.update(
+                Name={"title": notion_docs.text(tree["name"])},
+                Branch={"rich_text": notion_docs.text(tree["branch"])},
+                Status={"select": {"name": "On disk"}},
+                Path={"rich_text": notion_docs.text(root)},
+                Rev={"rich_text": notion_docs.text(rev)},
+            )
+            if tree["project"] in projects:
+                props["Project"] = {"relation": [{"id": projects[tree["project"]]}]}
+            tree["id"] = write(source, page and page["id"], props, body)
+        except notion_docs.NotionError as exc:
+            failed[tree["name"]] = str(exc)
+    for root, page in have.items():
+        if plain(page, "Rev") != "gone" and not Path(root).is_dir():
+            props = {
+                "Status": {"select": {"name": "Removed"}},
+                "Now": {"checkbox": False},
+                "Rev": {"rich_text": notion_docs.text("gone")},
+            }
+            notion_docs.call("PATCH", f"/pages/{page['id']}", {"properties": props})
+        elif page["properties"]["Now"]["checkbox"]:
+            notion_docs.call(
+                "PATCH",
+                f"/pages/{page['id']}",
+                {"properties": {"Now": {"checkbox": False}}},
+            )
+    return failed
+
+
+def write(source, page_id, props, body):
+    if not page_id:
+        parent = {"type": "data_source_id", "data_source_id": source}
+        new = {"parent": parent, "properties": props, "markdown": body}
+        return notion_docs.call("POST", "/pages", new)["id"]
+    notion_docs.call(
+        "PATCH",
+        f"/pages/{page_id}/markdown",
+        {"type": "replace_content", "replace_content": {"new_str": body}},
+    )
+    notion_docs.call("PATCH", f"/pages/{page_id}", {"properties": props})
+    return page_id
+
+
+def row(rel, path, projects, tree):
     text = path.read_text(encoding="utf-8")
     title = note.parse_fm(path)["title"][0]
     in_feature = "/features/" in rel
@@ -144,7 +337,8 @@ def row(rel, path, projects):
     return {
         "body": text[note.fm_span(text)[1] + len("\n---") :],
         "title": re.sub(r"^handoff:\s*", "", title, flags=re.IGNORECASE),
-        "rev": notion_docs.digest(text),
+        "path": path,
+        "rev": notion_docs.digest(text + tree["name"] if tree else text),
         "properties": {
             "Project": {"relation": [{"id": projects[rel.split("/")[0]]}]},
             "Feature": rich(
@@ -155,6 +349,7 @@ def row(rel, path, projects):
             "Created": notion_docs.date(note.fm_value(path, "created")),
             "Updated": notion_docs.date(note.fm_value(path, "updated")),
             "Path": rich(rel),
+            "Worktree": {"relation": [{"id": tree["id"]}] if tree else []},
         },
     }
 
@@ -178,8 +373,9 @@ def listed(source, *names):
 
 
 def push(source, page_id, doc):
-    body = notion_docs.outgoing(doc["body"])
+    body, images = notion_docs.prepare(doc["body"], doc["path"])
     notion_docs.check(doc["title"], body)
+    uploads = notion_docs.upload_all(images)
     props = {
         "Title": {"title": notion_docs.text(doc["title"])},
         **doc["properties"],
@@ -187,9 +383,13 @@ def push(source, page_id, doc):
     }
     if not page_id:
         parent = {"type": "data_source_id", "data_source_id": source}
-        notion_docs.call(
-            "POST", "/pages", {"parent": parent, "properties": props, "markdown": body}
-        )
+        new = {"parent": parent, "properties": props, "markdown": body}
+        if uploads:
+            new["properties"] = {**props, "Rev": {"rich_text": []}}
+        page_id = notion_docs.call("POST", "/pages", new).get("id")
+        if uploads:
+            notion_docs.place(page_id, uploads)
+            notion_docs.call("PATCH", f"/pages/{page_id}", {"properties": props})
         return
     # Rev goes last: a copy that failed halfway stays due
     notion_docs.call(
@@ -197,6 +397,7 @@ def push(source, page_id, doc):
         f"/pages/{page_id}/markdown",
         {"type": "replace_content", "replace_content": {"new_str": body}},
     )
+    notion_docs.place(page_id, uploads)
     notion_docs.call("PATCH", f"/pages/{page_id}", {"properties": props})
 
 
@@ -204,7 +405,12 @@ def sync_handoffs():
     config = notion_docs.gate().config()
     source = config["handoffs"]
     try:
-        projects = sync_projects(config["projects_source"])
+        projects = sync_projects(config["projects_source"], config["worktrees"])
+        trees = worktrees(time.time())
+        files = list(handoffs())
+        where = {rel: home_of(rel, path, trees) for rel, path in files}
+        homes = [(path, where[rel]) for rel, path in files if where[rel]]
+        tree_errors = sync_worktrees(config["worktrees"], trees, projects, homes)
         known = {
             plain(p, "Path"): (p["id"], plain(p, "Rev"))
             for p in listed(source, "Path", "Rev")
@@ -212,9 +418,10 @@ def sync_handoffs():
     except notion_docs.NotionError as exc:
         return 0, {"notion": str(exc)}
     due, gone = [], {r: v for r, v in known.items() if r and v[1] != "gone"}
-    for rel, path in handoffs():
+    for rel, path in files:
         gone.pop(rel, None)
-        doc = row(rel, path, projects)
+        tree = where.get(rel)
+        doc = row(rel, path, projects, tree if tree and tree.get("id") else None)
         page_id, rev = known.get(rel, (None, ""))
         if rev != doc["rev"]:
             due.append((rel, page_id, doc))
@@ -228,7 +435,7 @@ def sync_handoffs():
         return None
 
     with ThreadPoolExecutor(4) as pool:
-        failed = dict(filter(None, pool.map(one, due)))
+        failed = {**tree_errors, **dict(filter(None, pool.map(one, due)))}
     if len(gone) > MASS_CHANGE:
         failed["missing"] = f"{len(gone)} handoffs missing on disk, left as they were"
         return sum(rel not in failed for rel, _, _ in due), failed

@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -25,6 +26,11 @@ with tempfile.TemporaryDirectory() as root:
             return {"id": key}
         if "filter_properties=Name" in path:
             return {"results": list(projects.values()), "has_more": False}
+        if path[7:] in trees:
+            keep(trees[path[7:]], body["properties"])
+            return {}
+        if "filter_properties=Active" in path:
+            return {"results": list(trees.values()), "has_more": False}
         calls.append((method, path.split("?")[0]))
         if "filter_properties=Path" in path:
             return {"results": list(pages.values()), "has_more": False}
@@ -48,6 +54,28 @@ with tempfile.TemporaryDirectory() as root:
 
     mod.notion_docs.call = fake
     assert not mod.is_live()
+    mod.TRANSCRIPTS = Path(root, "transcripts")
+    mod.TRANSCRIPTS.mkdir()
+    views, trees = [], {}
+    mod.add_worktree_view = lambda page_id, source: views.append(page_id)
+    write_tree = mod.write
+
+    def fake_write(source, page_id, props, body):
+        key = page_id or f"tree-{len(trees)}"
+        row = trees.setdefault(key, {"id": key, "properties": {}, "writes": 0})
+        row["writes"] += 1
+        row["body"] = body
+        keep(row, props)
+        return key
+
+    def keep(row, props):
+        for k, v in props.items():
+            v = json.loads(json.dumps(v))
+            for part in v.get("rich_text", v.get("title", [])):
+                part["plain_text"] = part["text"]["content"]
+            row["properties"][k] = v
+
+    mod.write = fake_write
     areas = Path(root, "areas", "proj")
 
     def write(rel, text, age=3600):
@@ -98,6 +126,40 @@ with tempfile.TemporaryDirectory() as root:
     assert mod.run() == (0, {}) and [c[0] for c in calls] == ["POST"]
     feat.write_text(text)
     assert mod.run() == (1, {})
+
+    def repo(name, branch, age):
+        path = Path(root, name)
+        subprocess.run(["git", "init", "-q", "-b", branch, path], check=True)
+        folder = mod.TRANSCRIPTS / name
+        folder.mkdir()
+        log = folder / f"sid-{name}.jsonl"
+        log.write_text(json.dumps({"type": "x"}) + "\n" + f'{{"cwd":"{path}"}}\n')
+        os.utime(log, (time.time() - age,) * 2)
+        return path
+
+    for i in range(mod.NOW_WORKTREES + 1):
+        repo(f"r{i}", "main", i * 3600)
+    home = repo("proj", "login", 60)
+    assert mod.run()[1] == {}
+    byname = {
+        t["properties"]["Path"]["rich_text"][0]["plain_text"]: t for t in trees.values()
+    }
+    mine = byname[str(home.resolve())]
+    assert "claude --resume sid-proj" in mine["body"]
+    assert mine["properties"]["Branch"]["rich_text"][0]["plain_text"] == "login"
+    linked = pages["proj/handoffs/features/login.md"]["sent"]["properties"]["Worktree"]
+    assert linked == {"relation": [{"id": mine["id"]}]}
+    assert sum(t["properties"]["Now"]["checkbox"] for t in trees.values()) == 9
+    writes = [t["writes"] for t in trees.values()]
+    assert mod.run() == (0, {}) and writes == [t["writes"] for t in trees.values()]
+    feat.write_text(feat.read_text().replace("status: done", "status: ready"))
+    mod.run()
+    assert "Body" in mine["body"] and "## Handoff, 2026-12-02 10:00" in mine["body"]
+    subprocess.run(["rm", "-rf", str(home)], check=True)
+    mod.run()
+    assert mine["properties"]["Status"] == {"select": {"name": "Removed"}}
+    assert not mine["properties"]["Now"]["checkbox"]
+    assert len(views) == len(projects) and write_tree
 
     old = write("n.md", "---\nid: n\ncreated: 2026-12-01\n---\n\n# N\n")
     busy = write("busy.md", "---\nid: b\n---\n\n# B\n", age=5)

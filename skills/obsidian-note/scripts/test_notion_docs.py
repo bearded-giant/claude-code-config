@@ -9,16 +9,25 @@ import notion_docs
 
 PAGE = "https://app.notion.com/p/" + "a" * 32
 calls = []
-state = {"markdown": "from notion", "fail": ""}
+state = {"marks": [1, 2], "markdown": "from notion", "fail": ""}
 
 
 def fake_call(method, path, body=None):
     if state["fail"]:
         raise notion_docs.NotionError(state["fail"])
     calls.append((method, path, body))
+    if path.startswith("/blocks/") and method == "GET":
+        marks = [
+            {
+                "id": f"b{i}",
+                "paragraph": {"rich_text": [{"plain_text": f"vault-image-{i}"}]},
+            }
+            for i in state["marks"]
+        ]
+        return {"results": marks}
     if method == "GET" and path.endswith("/markdown"):
         return {"markdown": state["markdown"], "truncated": state.get("cut", False)}
-    return {"url": PAGE}
+    return {"url": PAGE, "id": "new"}
 
 
 def run(*argv):
@@ -91,10 +100,60 @@ def main():
         assert "GitLab token" in err and code is None and len(calls) == n
         assert Path(out[0]).exists()
 
+        pic = ("--title", "Pic", "--kind", "Design")
         leak.write_text("![Path](diagrams/p.png)")
         n = len(calls)
-        _, err, _ = run(*new, str(leak), "--title", "Pic", "--kind", "Design")
-        assert "diagrams/p.png" in err and len(calls) == n
+        _, err, _ = run(*new, str(leak), *pic)
+        assert "p.png not found" in err and len(calls) == n
+        folder = path.parent / "diagrams"
+        folder.mkdir()
+        (folder / "p.png").write_bytes(b"x")
+        leak.write_text("| ![P](diagrams/p.png) |")
+        assert "own line" in run(*new, str(leak), *pic)[1] and len(calls) == n
+
+        notion_docs.upload = lambda p: f"up-{p.name}"
+        both = (
+            "A `![x](y.png)`\n\n![Path a](diagrams/p.png)\n\n![Two](diagrams/p.png)\n"
+        )
+        leak.write_text(both)
+        note_path = Path(run(*new, str(leak), *pic)[0][0])
+        sent = calls[n:]
+        assert "vault-image-1\n\nvault-image-2" in sent[0][2]["markdown"]
+        first = sent[2][2]
+        assert first["children"][0]["image"]["file_upload"] == {"id": "up-p.png"}
+        assert first["position"]["after_block"] == {"id": "b1"}
+        assert [c[0] for c in sent] == [
+            "POST",
+            "GET",
+            "PATCH",
+            "DELETE",
+            "PATCH",
+            "DELETE",
+            "GET",
+        ]
+
+        def shown(name, sig, alt):
+            url = f"https://files.example/ws/{name}?X-Amz-Signature={sig}"
+            return f'<image source="{url}">\n{alt}\n</image>'
+
+        two = [
+            shown("p.png", s, "Path a") + "\n\n" + shown("p.png", s, "Two")
+            for s in "ab"
+        ]
+        assert notion_docs.digest(two[0]) == notion_docs.digest(two[1])
+        state["markdown"] = two[0] + "\n\n" + shown("new.png", "c", "Added\\_x")
+        notion_docs.urllib.request.urlopen = lambda *_, **__: io.BytesIO(b"fresh")
+        assert run("pull", str(note_path))[2] is None
+        text = note_path.read_text()
+        assert "![Path a](diagrams/p.png)\n\n![Two](diagrams/p.png)" in text
+        added = f"diagrams/{note_path.stem}-new.png"
+        assert f"![Added_x]({added})" in text and "X-Amz" not in text
+        assert (note_path.parent / added).read_bytes() == b"fresh"
+
+        state["marks"] = []
+        n = len(calls)
+        assert "lost the place" in run(*new, str(leak), *pic)[1]
+        assert calls[-1][2] == {"in_trash": True}
 
         state["fail"] = "HTTP 401"
         out, err, _ = run(*new, str(body), "--title", "Down", "--kind", "Design")
