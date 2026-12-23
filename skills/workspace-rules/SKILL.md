@@ -75,7 +75,7 @@ Never build the path by hand; print it: `python3 ~/.claude/hooks/tasks_prime.py 
 
 The SessionStart hook checks the feature path first, then the branch path, and lists every other `status: ready` handoff of the project, including branches whose worktree is gone. `/clear` handoffs land in `clear/` under the same `handoffs/` dir.
 
-The vault syncs to GitHub: no secrets, tokens, or credentialed URLs in a handoff.
+The vault syncs to GitHub, and `hooks/vault_sync.py` copies feature and branch handoffs one way to the Notion `Handoffs` database: no secrets, tokens, or credentialed URLs in a handoff. Edit the file, never the Notion copy.
 
 Written by `/wrap`, or when the user asks for a handoff. It is a doc for the user alone, so absolute paths, branch names, and IDs belong in it; the shared-docs rule does not apply. It holds what a cold session needs that the feature docs don't already say. Link to feature docs instead of copying them.
 

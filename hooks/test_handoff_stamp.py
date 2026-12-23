@@ -67,7 +67,8 @@ def main():
     assert mod.stamp("# no frontmatter\n", None, now) is None
 
     with tempfile.TemporaryDirectory() as tmp:
-        vars(mod).update(VAULT=Path(tmp))
+        synced = []
+        vars(mod).update(VAULT=Path(tmp), sync=lambda: synced.append(1))
         handoffs = Path(tmp) / "areas" / "proj" / "handoffs"
         (handoffs / "features").mkdir(parents=True)
 
@@ -139,6 +140,7 @@ def main():
         sys.stdin = io.StringIO("nope")
         mod.main()
         sys.stdin = sys.__stdin__
+        assert synced
     print("ok")
 
 

@@ -36,6 +36,9 @@ def main():
     assert call(CREATE, parent="memory", pages=[page]) == ""
     assert call(CREATE, parent={"type": "page_id", "page_id": "x"}, pages=[page]) == ""
 
+    copies = {"data_source_id": mod.config()["handoffs"]}
+    assert "on disk" in call(CREATE, parent=copies, pages=[page])
+
     undashed = {"data_source_id": "collection://" + DOCS["data_source_id"]}
     bad = {"properties": {"Title": "T", "Project": ["p"]}}
     assert "`T` has no Kind" in call(CREATE, parent=undashed, pages=[page, bad])

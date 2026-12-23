@@ -99,7 +99,10 @@ def incoming(markdown):
         part = re.sub(r"<b>(.*?)</b>", r"**\1**", part)
         part = re.sub(r"<i>(.*?)</i>", r"*\1*", part)
         return re.sub(
-            r"^\|(?: -+ \|)+$", lambda m: m[0].replace(" ", ""), part, flags=re.MULTILINE
+            r"^\|(?: -+ \|)+$",
+            lambda m: m[0].replace(" ", ""),
+            part,
+            flags=re.MULTILINE,
         )
 
     return prose(markdown, change)
@@ -122,6 +125,10 @@ def text(value):
     return [{"type": "text", "text": {"content": value[:2000]}}] if value else []
 
 
+def date(value):
+    return {"date": {"start": value} if value else None}
+
+
 def properties(doc):
     props = {
         "Title": {"title": text(doc["title"])},
@@ -134,6 +141,11 @@ def properties(doc):
         props["Status"] = {"select": {"name": doc["status"]}}
     if doc.get("summary"):
         props["Summary"] = {"rich_text": text(doc["summary"])}
+    for key in ("created", "updated"):
+        if doc.get(key):
+            props[key.title()] = date(doc[key])
+    if doc.get("tags"):
+        props["Tags"] = {"multi_select": [{"name": t} for t in doc["tags"]]}
     if doc.get("hub"):
         props["Hub"] = {"url": doc["hub"]}
     return props

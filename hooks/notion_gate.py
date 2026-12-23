@@ -47,6 +47,8 @@ def filing(ti):
             f" {json.dumps(cfg['projects'])}. A page the user placed somewhere by name"
             " takes that page as parent"
         ]
+    if bare(ids[0]) == bare(cfg["handoffs"]):
+        return ["Handoffs holds copies: write the file on disk, the sync copies it"]
     if bare(ids[0]) != bare(cfg["docs"]):
         return []
     out = []

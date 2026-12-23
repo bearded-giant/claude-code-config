@@ -65,6 +65,7 @@ LINK_KEYS = ("artifact", "artifact_rev", "artifact_account")
 # keep in step with LABEL_OVERRIDES in hooks/usage-fetch.py so labels match the statusline
 ACCOUNT_LABELS = {"recharge, inc": "rc-inc", "recharge, team": "rc-team"}
 SLOT_LABELS = {"team": "rc-team", "enterprise": "rc-inc"}
+HOOKS = Path(__file__).resolve().parents[3] / "hooks"
 STATUSES = ("new", "ready", "blocked", "in_progress", "in_review", "done", "wont_fix")
 HTML_TEMPLATE = Path(__file__).resolve().parents[1] / "html-template" / "note.html"
 # html notes carry the same yaml frontmatter inside a leading comment, so one parser serves both formats
@@ -163,6 +164,9 @@ def cmd_push(a):
         "summary": getattr(a, "summary", None),
         "status": getattr(a, "doc_status", None),
         "hub": first("artifact_hub"),
+        "created": first("created"),
+        "updated": now_iso(),
+        "tags": [t for t in fm.get("tags", []) if t != "claude"],
     }
     text = path.read_text(encoding="utf-8")
     body = text[fm_span(text)[1] + len("\n---") :]
@@ -180,7 +184,7 @@ def cmd_push(a):
         rev = notion_docs.digest(notion_docs.fetch(url))
     except notion_docs.NotionError as exc:
         sys.exit(f"not in Notion: {exc}. Retry: note.py push {path}")
-    set_fm(path, notion=url, notion_rev=rev)
+    set_fm(path, updated=doc["updated"], notion=url, notion_rev=rev)
     print(url)
     return url
 
@@ -281,6 +285,13 @@ def cmd_new(a):
         except SystemExit as exc:
             # the note is on disk; a non-zero exit would keep it out of the daily log
             print(exc, file=sys.stderr)
+    subprocess.run(
+        [sys.executable, str(HOOKS / "vault_sync.py")],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=5,
+        check=False,
+    )
     return path
 
 

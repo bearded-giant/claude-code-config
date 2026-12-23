@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -112,6 +113,17 @@ def apply(path, text, original, now):
     return True
 
 
+def sync():
+    script = Path(__file__).with_name("vault_sync.py")
+    subprocess.run(
+        [sys.executable, str(script)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=5,
+        check=False,
+    )
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -140,6 +152,8 @@ def main():
             done.append(path)
     if not done:
         return
+    if any("clear" not in p.parts for p in done):
+        sync()
     where = ", ".join(str(p) for p in done)
     print(
         json.dumps(
