@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory() as root:
     assert mine["properties"]["Branch"]["rich_text"][0]["plain_text"] == "login"
     linked = pages["proj/handoffs/features/login.md"]["sent"]["properties"]["Worktree"]
     assert linked == {"relation": [{"id": mine["id"]}]}
-    assert sum(t["properties"]["Now"]["checkbox"] for t in trees.values()) == 9
+    assert sum(t["properties"]["Now"]["checkbox"] for t in trees.values()) == mod.NOW_WORKTREES
     writes = [t["writes"] for t in trees.values()]
     assert mod.run() == (0, {}) and writes == [t["writes"] for t in trees.values()]
     feat.write_text(feat.read_text().replace("status: done", "status: ready"))
