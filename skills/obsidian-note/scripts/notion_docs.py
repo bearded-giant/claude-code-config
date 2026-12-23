@@ -99,7 +99,7 @@ def incoming(markdown):
         part = re.sub(r"<b>(.*?)</b>", r"**\1**", part)
         part = re.sub(r"<i>(.*?)</i>", r"*\1*", part)
         return re.sub(
-            r"^\|(?: -+ \|)+$", lambda m: m[0].replace(" ", ""), part, flags=re.M
+            r"^\|(?: -+ \|)+$", lambda m: m[0].replace(" ", ""), part, flags=re.MULTILINE
         )
 
     return prose(markdown, change)
