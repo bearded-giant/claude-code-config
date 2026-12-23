@@ -491,6 +491,9 @@
     "swarm-exec": "user-invocable-only",
     "update-config": "user-invocable-only",
     "usage-switch": "user-invocable-only",
-    "vercel-bootstrap": "user-invocable-only"
+    "vercel-bootstrap": "user-invocable-only",
+    "artifact-comments": "user-invocable-only",
+    "mcp-builder": "user-invocable-only",
+    "review-comment": "user-invocable-only"
   }
 }
