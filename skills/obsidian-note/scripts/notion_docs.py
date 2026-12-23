@@ -1,3 +1,4 @@
+import functools
 import hashlib
 import html
 import importlib.util
@@ -80,6 +81,16 @@ def call(method, path, body=None, kind="application/json"):
         raise NotionError(f"{method} {path}: HTTP {exc.code} {detail}") from exc
     except (OSError, ValueError) as exc:
         raise NotionError(f"{method} {path}: {exc}") from exc
+
+
+@functools.cache
+def columns(source):
+    return call("GET", f"/data_sources/{source}")["properties"]
+
+
+def fit(source, props):
+    # a column deleted in Notion is a choice, and writing to it fails the whole page
+    return {k: v for k, v in props.items() if k in columns(source)}
 
 
 def projects():
@@ -311,7 +322,7 @@ def create(doc, body, source):
                 "type": "data_source_id",
                 "data_source_id": gate().config()["docs"],
             },
-            "properties": properties(doc),
+            "properties": fit(gate().config()["docs"], properties(doc)),
             "markdown": body,
         },
     )
@@ -334,7 +345,8 @@ def replace(url, doc, body, source):
     body, images = prepare(body, source)
     check(doc["title"], doc.get("summary"), body)
     uploads = upload_all(images)
-    call("PATCH", f"/pages/{page_id(url)}", {"properties": properties(doc)})
+    props = fit(gate().config()["docs"], properties(doc))
+    call("PATCH", f"/pages/{page_id(url)}", {"properties": props})
     call(
         "PATCH",
         f"/pages/{page_id(url)}/markdown",

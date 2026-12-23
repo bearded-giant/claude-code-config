@@ -152,8 +152,9 @@ python3 ~/.claude/skills/obsidian-note/scripts/note.py push <note.md>   # after 
 - A failed send leaves the note on disk and prints the `push` line to retry.
 - Frontmatter stays on disk; Notion shows raw frontmatter as plain text, so `push` sends it as properties: Created, Updated, Tags (minus `claude`), Hub, and Worktree from `worktree:`, which `new` writes.
 - `hooks/vault_sync.py` runs detached at session start, after `note.py new`, and after a handoff write. It sets `updated` on a note from the file's modified time once it has been quiet for 10 minutes (any editor counts), adds a `Projects` row for every vault project with its first and last activity, marks the nine latest `Recent`, keeps a `Worktrees` row for every checkout with a session in the last 30 days (twelve latest marked `Now`; the page holds the resume command and the current ready handoff), and copies feature and branch handoffs one way into Notion `Handoffs`. `/clear` handoffs stay on disk. Run by hand: `python3 ~/.claude/hooks/vault_sync.py --run`. More than 25 notes changed at once reads as a bulk rewrite: nothing is stamped and session start says so.
-- Token: internal connection with access to `Library` only, in the keychain as `notion-docs` (or `NOTION_DOCS_TOKEN`).
+- Token: internal connection with access to the Notion `Vault` page only, in the keychain as `notion-docs` (or `NOTION_DOCS_TOKEN`).
 - Through the Notion MCP instead: parent = the `docs` id in the config, with Title, Project, Kind, Status, Summary. `hooks/notion_gate.py` blocks a page with no parent, a Docs row with no Project or Kind, and any credential.
+- Columns in Notion may be moved, hidden or deleted; the sync skips a deleted one. Keep `Path`, `Rev` and `Name`: they are its keys, and it stops with a message when one is gone.
 - Add a project to the docs pilot: put its `Projects` row id under `projects` in `config/notion-docs.json`. The row itself appears on its own.
 
 ## Link to an artifact

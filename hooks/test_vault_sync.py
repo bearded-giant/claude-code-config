@@ -53,6 +53,13 @@ with tempfile.TemporaryDirectory() as root:
         return {}
 
     mod.notion_docs.call = fake
+    deleted = set()
+
+    class Live:
+        def __contains__(self, name):
+            return name not in deleted
+
+    mod.notion_docs.columns = lambda source: Live()
     assert not mod.is_live()
     mod.TRANSCRIPTS = Path(root, "transcripts")
     mod.TRANSCRIPTS.mkdir()
@@ -101,9 +108,8 @@ with tempfile.TemporaryDirectory() as root:
     assert props["Project"] == {"relation": [{"id": "id-0"}]}
     assert props["Status"] == {"select": {"name": "ready"}}
     assert props["Updated"] == {"date": {"start": "2026-12-02T10:00:00-05:00"}}
-    assert props["Branch"]["rich_text"] == []
-    main = pages["proj/handoffs/main.md"]["sent"]["properties"]
-    assert main["Branch"]["rich_text"][0]["text"]["content"] == "main"
+    assert "Branch" not in props
+    assert "proj/handoffs/main.md" in pages
 
     assert mod.run() == (0, {})
     feat.write_text(feat.read_text().replace("ready", "done"))
@@ -116,6 +122,20 @@ with tempfile.TemporaryDirectory() as root:
         assert copied == 0 and list(failed) == ["proj/handoffs/features/login.md"]
     feat.write_text(feat.read_text().replace("BOOM", "fine"))
     assert mod.run() == (1, {})
+
+    deleted.add("Feature")
+    feat.write_text(feat.read_text() + "More\n")
+    assert mod.run() == (1, {})
+    assert (
+        "Feature" not in pages["proj/handoffs/features/login.md"]["sent"]["properties"]
+    )
+    deleted.add("Path")
+    count = len(pages)
+    copied, failed = mod.run()
+    assert (
+        copied == 0 and "Path was deleted" in failed["notion"] and len(pages) == count
+    )
+    deleted.clear()
 
     text = feat.read_text()
     feat.unlink()
@@ -149,7 +169,10 @@ with tempfile.TemporaryDirectory() as root:
     assert mine["properties"]["Branch"]["rich_text"][0]["plain_text"] == "login"
     linked = pages["proj/handoffs/features/login.md"]["sent"]["properties"]["Worktree"]
     assert linked == {"relation": [{"id": mine["id"]}]}
-    assert sum(t["properties"]["Now"]["checkbox"] for t in trees.values()) == mod.NOW_WORKTREES
+    assert (
+        sum(t["properties"]["Now"]["checkbox"] for t in trees.values())
+        == mod.NOW_WORKTREES
+    )
     writes = [t["writes"] for t in trees.values()]
     assert mod.run() == (0, {}) and writes == [t["writes"] for t in trees.values()]
     feat.write_text(feat.read_text().replace("status: done", "status: ready"))

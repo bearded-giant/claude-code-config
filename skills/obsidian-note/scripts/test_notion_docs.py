@@ -9,7 +9,12 @@ import notion_docs
 
 PAGE = "https://app.notion.com/p/" + "a" * 32
 calls = []
-state = {"marks": [1, 2], "markdown": "from notion", "fail": ""}
+state = {
+    "columns": "Title Slug Project Kind Status Summary Created Updated Hub".split(),
+    "marks": [1, 2],
+    "markdown": "from notion",
+    "fail": "",
+}
 
 
 def fake_call(method, path, body=None):
@@ -43,6 +48,7 @@ def run(*argv):
 
 def main():
     notion_docs.call = fake_call
+    notion_docs.columns = lambda source: state["columns"]
     with tempfile.TemporaryDirectory() as d:
         os.environ["OBSIDIAN_VAULT"] = d
         body = Path(d, "b.md")

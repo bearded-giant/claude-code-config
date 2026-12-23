@@ -21,6 +21,7 @@ import tasks_prime  # pylint: disable=wrong-import-position
 STATE = Path(os.environ.get("VAULT_SYNC_STATE", "~/.cache/vault-sync")).expanduser()
 QUIET_SECONDS = 600
 MASS_CHANGE = 25
+KEY_COLUMNS = ("Name", "Path", "Rev")
 RECENT_PROJECTS = 9
 NOW_WORKTREES = 12
 WORKTREE_COLUMNS = ("Name", "Branch", "Handoffs", "Active", "Status")
@@ -103,7 +104,7 @@ def minute(value):
 
 
 def add_worktree_view(page_id, source):
-    columns = notion_docs.call("GET", f"/data_sources/{source}")["properties"]
+    columns = notion_docs.columns(source)
     order = sorted(columns, key=lambda n: (*WORKTREE_COLUMNS, n).index(n))
     notion_docs.call(
         "POST",
@@ -155,13 +156,15 @@ def sync_projects(source, tree_source):
             "Recent": {"checkbox": name in recent},
         }
         if name in ids:
-            notion_docs.call("PATCH", f"/pages/{ids[name]}", {"properties": props})
+            save(source, ids[name], props)
             continue
         props["Name"] = {"title": notion_docs.text(name)}
         props["Status"] = {"select": {"name": "Active"}}
         parent = {"type": "data_source_id", "data_source_id": source}
         page = notion_docs.call(
-            "POST", "/pages", {"parent": parent, "properties": props}
+            "POST",
+            "/pages",
+            {"parent": parent, "properties": notion_docs.fit(source, props)},
         )
         ids[name] = page["id"]
         add_worktree_view(page["id"], tree_source)
@@ -250,6 +253,10 @@ def tree_page(tree, current):
     return "\n\n".join(lines)
 
 
+def flagged(page):
+    return bool((page["properties"].get("Now") or {}).get("checkbox"))
+
+
 def sync_worktrees(source, trees, projects, homes):
     ready = {}
     for path, tree in homes:
@@ -273,13 +280,10 @@ def sync_worktrees(source, trees, projects, homes):
             notion_docs.check(body)
             if page and plain(page, "Rev") == rev:
                 was = page["properties"]
-                same = minute((was["Active"]["date"] or {}).get("start")) == minute(
-                    active
-                )
-                if not same or was["Now"]["checkbox"] != (spot < NOW_WORKTREES):
-                    notion_docs.call(
-                        "PATCH", f"/pages/{page['id']}", {"properties": props}
-                    )
+                seen = (was.get("Active") or {}).get("date") or {}
+                same = minute(seen.get("start")) == minute(active)
+                if not same or flagged(page) != (spot < NOW_WORKTREES):
+                    save(source, page["id"], props)
                 tree["id"] = page["id"]
                 continue
             props.update(
@@ -301,27 +305,27 @@ def sync_worktrees(source, trees, projects, homes):
                 "Now": {"checkbox": False},
                 "Rev": {"rich_text": notion_docs.text("gone")},
             }
-            notion_docs.call("PATCH", f"/pages/{page['id']}", {"properties": props})
-        elif page["properties"]["Now"]["checkbox"]:
-            notion_docs.call(
-                "PATCH",
-                f"/pages/{page['id']}",
-                {"properties": {"Now": {"checkbox": False}}},
-            )
+            save(source, page["id"], props)
+        elif flagged(page):
+            save(source, page["id"], {"Now": {"checkbox": False}})
     return failed
 
 
 def write(source, page_id, props, body):
     if not page_id:
         parent = {"type": "data_source_id", "data_source_id": source}
-        new = {"parent": parent, "properties": props, "markdown": body}
+        new = {
+            "parent": parent,
+            "properties": notion_docs.fit(source, props),
+            "markdown": body,
+        }
         return notion_docs.call("POST", "/pages", new)["id"]
     notion_docs.call(
         "PATCH",
         f"/pages/{page_id}/markdown",
         {"type": "replace_content", "replace_content": {"new_str": body}},
     )
-    notion_docs.call("PATCH", f"/pages/{page_id}", {"properties": props})
+    save(source, page_id, props)
     return page_id
 
 
@@ -344,7 +348,6 @@ def row(rel, path, projects, tree):
             "Feature": rich(
                 note.fm_value(path, "feature") or (path.stem if in_feature else "")
             ),
-            "Branch": rich("" if in_feature else path.stem),
             "Status": {"select": {"name": status} if status else None},
             "Created": notion_docs.date(note.fm_value(path, "created")),
             "Updated": notion_docs.date(note.fm_value(path, "updated")),
@@ -360,8 +363,20 @@ def plain(page, key):
     )
 
 
+def save(source, page_id, props):
+    props = notion_docs.fit(source, props)
+    notion_docs.call("PATCH", f"/pages/{page_id}", {"properties": props})
+
+
 def listed(source, *names):
-    query = "&".join(f"filter_properties={n}" for n in names)
+    live = notion_docs.columns(source)
+    # without its key every row would look new and be copied again
+    lost = [n for n in names if n in KEY_COLUMNS and n not in live]
+    if lost:
+        raise notion_docs.NotionError(
+            f"column {' and '.join(lost)} was deleted in Notion: restore it, then hide it"
+        )
+    query = "&".join(f"filter_properties={n}" for n in names if n in live)
     cursor = None
     while True:
         body = {"page_size": 100, **({"start_cursor": cursor} if cursor else {})}
@@ -383,13 +398,17 @@ def push(source, page_id, doc):
     }
     if not page_id:
         parent = {"type": "data_source_id", "data_source_id": source}
-        new = {"parent": parent, "properties": props, "markdown": body}
+        new = {
+            "parent": parent,
+            "properties": notion_docs.fit(source, props),
+            "markdown": body,
+        }
         if uploads:
-            new["properties"] = {**props, "Rev": {"rich_text": []}}
+            new["properties"]["Rev"] = {"rich_text": []}
         page_id = notion_docs.call("POST", "/pages", new).get("id")
         if uploads:
             notion_docs.place(page_id, uploads)
-            notion_docs.call("PATCH", f"/pages/{page_id}", {"properties": props})
+            save(source, page_id, props)
         return
     # Rev goes last: a copy that failed halfway stays due
     notion_docs.call(
@@ -398,7 +417,7 @@ def push(source, page_id, doc):
         {"type": "replace_content", "replace_content": {"new_str": body}},
     )
     notion_docs.place(page_id, uploads)
-    notion_docs.call("PATCH", f"/pages/{page_id}", {"properties": props})
+    save(source, page_id, props)
 
 
 def sync_handoffs():
@@ -445,7 +464,7 @@ def sync_handoffs():
             "Rev": {"rich_text": notion_docs.text("gone")},
         }
         try:
-            notion_docs.call("PATCH", f"/pages/{page_id}", {"properties": props})
+            save(source, page_id, props)
         except notion_docs.NotionError as exc:
             failed[rel] = str(exc)
     return sum(rel not in failed for rel, _, _ in due), failed
