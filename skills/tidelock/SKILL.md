@@ -1,6 +1,6 @@
 ---
 name: tidelock
-description: Gemini code changes through tidelock (agy over ACP, one worktree per task, questions relayed back, steer, follow-up, budget hand-off). Use when a code change goes to Gemini - `neon: <task>`, "use carbon for this", or a session in `/gemini neon|carbon` mode. Read-only Gemini work (plan, design, diff review, long analysis) stays on the `gemini-neon` / `gemini-carbon` bridge (`gemini-delegate` skill).
+description: 'Gemini code changes through tidelock (agy over ACP, one worktree per task, questions relayed back, steer, follow-up, budget hand-off). Use when a code change goes to Gemini - `neon: <task>`, "use carbon for this", or a session in `/gemini neon|carbon` mode. Read-only Gemini work (plan, design, diff review, long analysis) stays on the `gemini-neon` / `gemini-carbon` bridge (`gemini-delegate` skill).'
 ---
 <!-- caveman:compressed -->
 
