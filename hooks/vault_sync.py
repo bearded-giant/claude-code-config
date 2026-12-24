@@ -20,6 +20,10 @@ import notion_docs  # pylint: disable=wrong-import-position
 import tasks_prime  # pylint: disable=wrong-import-position
 
 STATE = Path(os.environ.get("VAULT_SYNC_STATE", "~/.cache/vault-sync")).expanduser()
+CARDS_STATE = Path(
+    os.environ.get("SESSION_CARDS_STATE", "~/.cache/session-cards")
+).expanduser()
+CARDS_LATE_SECONDS = 3600
 QUIET_SECONDS = 600
 MASS_CHANGE = 25
 KEY_COLUMNS = ("Name", "Path", "Rev", "Date")
@@ -31,6 +35,7 @@ TRANSCRIPTS = Path("~/.claude/projects").expanduser()
 DAYS = 7
 YOUNG_SECONDS = 120
 DAY_SECTIONS = {"SESSIONS": daily_note.SESSIONS, "LINKS": daily_note.LINKS}
+SESSION_ID = re.compile(r"giantmem://session/([\w-]+)")
 LOCAL_LINK = re.compile(r" · \[[^\]]*\]\((?:file|giantmem)://[^)]*\)")
 
 
@@ -613,6 +618,20 @@ def run():
     return copied, failed
 
 
+def cards_late(now):
+    try:
+        status = json.loads((CARDS_STATE / "status.json").read_text(encoding="utf-8"))
+        error, ok_at = status["error"], status["ok_at"] or 0
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    if not error or now - ok_at < CARDS_LATE_SECONDS:
+        return ""
+    return (
+        f"session cards: not pushed for over an hour, {error[:200]}."
+        " Retry: python3 ~/.claude/hooks/session_cards.py --run"
+    )
+
+
 def main():
     if "--run" in sys.argv:
         if not is_live():
@@ -634,6 +653,9 @@ def main():
             f"vault sync: {len(failed)} failed, first {name}: {why[:200]}."
             " Retry: python3 ~/.claude/hooks/vault_sync.py --run"
         )
+    late = cards_late(time.time())
+    if late:
+        print(late)
     spawn()
 
 
