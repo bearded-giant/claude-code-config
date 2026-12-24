@@ -10,10 +10,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CONFIG = ROOT / "config" / "overwatch.json"
+CONFIG = ROOT / "config" / "lanewatch.json"
 STATE = Path(
-    os.environ.get("OVERWATCH_STATE")
-    or Path.home() / ".local" / "state" / "claude-overwatch"
+    os.environ.get("LANEWATCH_STATE")
+    or Path.home() / ".local" / "state" / "claude-lanewatch"
 )
 START, END = "<!-- lane-tasks:start -->", "<!-- lane-tasks:end -->"
 FACTS_TTL = 60
@@ -264,7 +264,7 @@ def render(rows, view=None, fx=None):
         "## Now",
         "",
         (
-            "Rebuilt by the overwatch loop from production, GitHub, tmux and each lane's "
+            "Rebuilt by the lanewatch loop from production, GitHub, tmux and each lane's "
             f"`tasks.md` whenever one of them changes. Read {time.strftime('%H:%M')} ET."
         ),
     ]
@@ -420,7 +420,7 @@ def publish(name, cfg):
                 "--rev",
                 str(rev),
                 "--log",
-                "Now section rebuilt by the overwatch loop",
+                "Now section rebuilt by the lanewatch loop",
             ],
             None,
         ),

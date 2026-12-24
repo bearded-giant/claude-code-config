@@ -40,7 +40,7 @@ MERGED = (
 )
 STATE = Path(
     os.environ.get("TASKS_GATE_STATE")
-    or Path.home() / ".local" / "state" / "claude-overwatch" / "tasks_gate.json"
+    or Path.home() / ".local" / "state" / "claude-lanewatch" / "tasks_gate.json"
 )
 
 
@@ -64,7 +64,7 @@ def in_scope(session):
     if session in listed:
         return True
     return (
-        run("tmux", "show-option", "-qv", "-t", session, "@overwatch").strip() == "on"
+        run("tmux", "show-option", "-qv", "-t", session, "@lanewatch").strip() == "on"
     )
 
 

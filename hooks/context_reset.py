@@ -112,7 +112,7 @@ def in_scope(session, cfg):
         return False
     if session in cfg["tmux_sessions"]:
         return True
-    return tmux("show-option", "-qv", "-t", session, "@overwatch") == "on"
+    return tmux("show-option", "-qv", "-t", session, "@lanewatch") == "on"
 
 
 def gauge(pane):

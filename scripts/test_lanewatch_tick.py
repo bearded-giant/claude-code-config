@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 TMP = Path(tempfile.mkdtemp())
-os.environ["OVERWATCH_STATE"] = str(TMP / "state")
+os.environ["LANEWATCH_STATE"] = str(TMP / "state")
 os.environ["CONTEXT_RESET_STATE"] = str(TMP / "reset")
 
 
@@ -23,8 +23,8 @@ def load(name) -> Any:
     return module
 
 
-mod = load("overwatch_tick")
-CFG = TMP / "overwatch.json"
+mod = load("lanewatch_tick")
+CFG = TMP / "lanewatch.json"
 CFG.write_text(
     json.dumps(
         {

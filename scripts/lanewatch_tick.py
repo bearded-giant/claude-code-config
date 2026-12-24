@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# usage: overwatch_tick.py --loop [seconds] | --once [name] | --run <name> [text] | --event <name> <kind> <text> | --hold <name> <when> <note> | --holds <name> | --drop-hold <name> <id> | --status <name> | --knows <pane|session|worktree|agent> <term>...
+# usage: lanewatch_tick.py --loop [seconds] | --once [name] | --run <name> [text] | --event <name> <kind> <text> | --hold <name> <when> <note> | --holds <name> | --drop-hold <name> <id> | --status <name> | --knows <pane|session|worktree|agent> <term>...
 import fcntl
 import json
 import os
@@ -17,7 +17,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "hooks")]
 import context_reset  # pylint: disable=wrong-import-position,import-error  # pyright: ignore[reportMissingImports]
 import lane_tasks  # pylint: disable=wrong-import-position
 
-PROMPT = ROOT / "config" / "overwatch_tick.md"
+PROMPT = ROOT / "config" / "lanewatch_tick.md"
 BASE = lane_tasks.STATE / "tick"
 SERVERS = Path.home() / ".claude.json"
 PROJECTS = Path.home() / ".claude" / "projects"
@@ -72,7 +72,7 @@ def notify(msg):
             [
                 "osascript",
                 "-e",
-                f'display notification {json.dumps(msg)} with title "overwatch"',
+                f'display notification {json.dumps(msg)} with title "lanewatch"',
             ],
             capture_output=True,
             timeout=5,
@@ -582,7 +582,7 @@ def loop(seconds):
     pidfile = BASE / "loop.pid"
     try:
         os.kill(int(pidfile.read_text()), 0)
-        print("overwatch_tick loop already running")
+        print("lanewatch_tick loop already running")
         return
     except (OSError, ValueError):
         pidfile.write_text(str(os.getpid()))

@@ -119,7 +119,7 @@ def test_other_tmux_session_is_left_alone():
 
 
 def test_a_session_turned_on_by_its_tmux_option_is_in_scope():
-    reset(session="work", **{"@claude_ctx": "12", "@overwatch": "on"})
+    reset(session="work", **{"@claude_ctx": "12", "@lanewatch": "on"})
     out = run_hook({"session_id": "s9"})
     assert out is not None and out["decision"] == "block"
 

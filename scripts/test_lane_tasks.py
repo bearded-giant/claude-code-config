@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 TMP = Path(tempfile.mkdtemp())
-os.environ["OVERWATCH_STATE"] = str(TMP / "state")
+os.environ["LANEWATCH_STATE"] = str(TMP / "state")
 
 
 def load(name) -> Any:
