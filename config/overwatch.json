@@ -23,5 +23,50 @@
         "haku-admin"
       ]
     }
+  },
+  "explorer": {
+    "tick": {
+      "prompt": "/Users/bryan/dev/ai/ai-reports-wt/explorer-watch/.giantmem/features/explorer-watch/filebox/tick.md",
+      "model": "f",
+      "heartbeat_minutes": 60,
+      "timeout_seconds": 2400,
+      "mcp": [
+        "haku-admin"
+      ],
+      "servers": {
+        "plugin:slack:slack": {
+          "type": "http",
+          "url": "https://mcp.slack.com/mcp",
+          "oauth": {
+            "clientId": "1601185624273.8899143856786",
+            "callbackPort": 3118
+          }
+        }
+      },
+      "allow": [
+        "Read",
+        "Write",
+        "Edit",
+        "Grep",
+        "Glob",
+        "Bash",
+        "mcp__plugin_slack_slack__slack_read_channel",
+        "mcp__plugin_slack_slack__slack_read_thread",
+        "mcp__plugin_slack_slack__slack_read_file",
+        "mcp__haku-admin__list_stores",
+        "mcp__haku-admin__select_store",
+        "mcp__haku-admin__catalog",
+        "mcp__haku-admin__query_metrics",
+        "mcp__haku-admin__sql",
+        "mcp__haku-admin__list_tables",
+        "mcp__haku-admin__get_table",
+        "mcp__haku-admin__list_models",
+        "mcp__haku-admin__get_model",
+        "mcp__haku-admin__get_metric",
+        "mcp__haku-admin__find_value",
+        "mcp__haku-admin__list_filter_values",
+        "mcp__haku-admin__list_sources"
+      ]
+    }
   }
 }
