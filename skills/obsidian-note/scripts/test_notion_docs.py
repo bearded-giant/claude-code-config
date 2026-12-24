@@ -165,6 +165,42 @@ def main():
         out, err, _ = run(*new, str(body), "--title", "Down", "--kind", "Design")
         assert "HTTP 401" in err and "note.py push" in err and Path(out[0]).exists()
         assert note.parse_fm(Path(out[0]))["title"] == ["Old title"]
+    sent, shown = [], {}
+
+    def section_call(method, path, body=None):
+        sent.append((method, path, body))
+        return shown
+
+    real_call, notion_docs.call = notion_docs.call, section_call
+    pid = "ab" * 16
+    a = '<toggle heading="h2" color="red">\nSESSIONS\n\n- x <code>y</code>\n</toggle>'
+    b = '<toggle heading="h2">\nLINKS\n</toggle>'
+    shown["markdown"] = f"## SESSIONS\n\n{a}\n\n{b}\n\nend"
+    notion_docs.rewrite(pid, "SESSIONS", ["- n", "- x `y`"])
+    assert sent[-1][2]["update_content"]["content_updates"] == [
+        {
+            "old_str": a,
+            "new_str": '<toggle heading="h2" color="red">\nSESSIONS\n\n- n\n- x `y`\n</toggle>',
+        }
+    ]
+    count = len(sent)
+    notion_docs.rewrite(pid, "LINKS", [])
+    assert len(sent) == count + 1 and sent[-1][0] == "GET"
+    shown["markdown"] = "## SESSIONS\n\nplain"
+    notion_docs.rewrite(pid, "SESSIONS", ["- n"])
+    assert sent[-1][2]["insert_content"] == {
+        "content": '<toggle heading="h2">\nSESSIONS\n\n- n\n</toggle>',
+        "position": {"type": "end"},
+    }
+    shown["truncated"] = True
+    count = len(sent)
+    try:
+        notion_docs.rewrite(pid, "SESSIONS", ["- n"])
+        raise AssertionError("wrote to a truncated page")
+    except notion_docs.NotionError:
+        assert len(sent) == count + 1
+    notion_docs.call = real_call
+
     fence = "```bash\n<code>x</code> <!-- keep --> [[y]]\n```"
     back = f"Use <code>a_b &lt;id&gt;</code> <b>now</b>.\n\n| --- | --- |\n\n{fence}"
     assert (

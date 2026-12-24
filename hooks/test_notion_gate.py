@@ -39,6 +39,15 @@ def main():
     copies = {"data_source_id": mod.config()["handoffs"]}
     assert "on disk" in call(CREATE, parent=copies, pages=[page])
 
+    real = mod.config
+    mod.config = lambda: {**real(), "daily": "da-1"}
+    day = {"data_source_id": "collection://da1"}
+    assert "from the sync" in call(CREATE, parent=day, pages=[page])
+    assert call(CREATE, parent=day, pages=[{**page, "as_template": True}]) == ""
+    mod.config = lambda: {k: v for k, v in real().items() if k != "daily"}
+    assert call(CREATE, parent=day, pages=[page]) == ""
+    mod.config = real
+
     undashed = {"data_source_id": "collection://" + DOCS["data_source_id"]}
     bad = {"properties": {"Title": "T", "Project": ["p"]}}
     assert "`T` has no Kind" in call(CREATE, parent=undashed, pages=[page, bad])

@@ -14,6 +14,7 @@ SCRIPTS = (
     Path(__file__).resolve().parent.parent / "skills" / "obsidian-note" / "scripts"
 )
 sys.path[:0] = [str(SCRIPTS), str(Path(__file__).resolve().parent)]
+import daily_note  # pylint: disable=wrong-import-position
 import note  # pylint: disable=wrong-import-position
 import notion_docs  # pylint: disable=wrong-import-position
 import tasks_prime  # pylint: disable=wrong-import-position
@@ -21,12 +22,16 @@ import tasks_prime  # pylint: disable=wrong-import-position
 STATE = Path(os.environ.get("VAULT_SYNC_STATE", "~/.cache/vault-sync")).expanduser()
 QUIET_SECONDS = 600
 MASS_CHANGE = 25
-KEY_COLUMNS = ("Name", "Path", "Rev")
+KEY_COLUMNS = ("Name", "Path", "Rev", "Date")
 RECENT_PROJECTS = 9
 NOW_WORKTREES = 12
 WORKTREE_COLUMNS = ("Name", "Branch", "Handoffs", "Active", "Status")
 SESSION_DAYS = 30
 TRANSCRIPTS = Path("~/.claude/projects").expanduser()
+DAYS = 7
+YOUNG_SECONDS = 120
+DAY_SECTIONS = {"SESSIONS": daily_note.SESSIONS, "LINKS": daily_note.LINKS}
+LOCAL_LINK = re.compile(r" · \[[^\]]*\]\((?:file|giantmem)://[^)]*\)")
 
 
 def is_live():
@@ -470,6 +475,126 @@ def sync_handoffs():
     return sum(rel not in failed for rel, _, _ in due), failed
 
 
+def session_line(line):
+    head, tick, rest = LOCAL_LINK.sub("", line[2:]).partition("`")
+    return "- " + re.sub(r"([\\*_<~$\[\]])", r"\\\1", head) + tick + rest
+
+
+def link_line(line, copies, docs):
+    handoff = re.search(r"\[handoff\]\(([^)]+)\)", line)
+    if handoff:
+        rel = handoff[1].rsplit("/areas/", 1)[-1]
+        page = copies.get(rel, "").replace("-", "")
+        url = f"https://app.notion.com/p/{page}" if page else ""
+        shown = f'<mention url="{url}" />' if url else f"`{rel}`"
+        return line.replace(handoff[0], shown)
+    wiki = re.search(r"\[\[([^\]]+)\]\]", line)
+    if not wiki:
+        return line
+    path = docs.get(wiki[1])
+    if path and note.fm_value(path, "area") == "security":
+        return ""
+    page = path and note.fm_value(path, "notion")
+    hub = path and note.fm_value(path, "artifact_hub")
+    shown = f"[{wiki[1]}]({hub})" if hub else f"`{wiki[1]}`"
+    return line.replace(wiki[0], f'<mention url="{page}" />' if page else shown)
+
+
+def day_files(today):
+    for back in range(DAYS):
+        day = today - dt.timedelta(days=back)
+        path = daily_note.note_path(day)
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        found = {
+            name: [
+                line
+                for line in daily_note.section(text, heading).split("\n")
+                if line.startswith("- ")
+            ]
+            for name, heading in DAY_SECTIONS.items()
+        }
+        if any(found.values()):
+            yield day.isoformat(), found
+
+
+def landed(page_id):
+    # Notion fills a page from its template after the create call returns
+    for _ in range(20):
+        text = notion_docs.fetch(page_id)
+        if all(notion_docs.toggle(text, name) for name in DAY_SECTIONS):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def fill_day(config, day, sections, page, now):
+    source = config["daily"]
+    body = "\n\n".join("\n".join(lines) for lines in sections.values())
+    rev = notion_docs.digest(body)
+    if page and plain(page, "Rev") == rev:
+        return
+    notion_docs.check(body)
+    props = {"Rev": {"rich_text": notion_docs.text(rev)}}
+    named = {
+        "Name": {"title": notion_docs.text(day)},
+        "Date": notion_docs.date(day),
+    }
+    if not page:
+        new = {
+            "parent": {"type": "data_source_id", "data_source_id": source},
+            "properties": named,
+            "template": {
+                "type": "template_id",
+                "template_id": config["daily_template"],
+            },
+        }
+        page = notion_docs.call("POST", "/pages", new)
+    elif not page["properties"]["Date"].get("date"):
+        save(source, page["id"], named)
+    young = now - (epoch(page["created_time"]) or 0) < YOUNG_SECONDS
+    if young and not landed(page["id"]):
+        return
+    for name, lines in sections.items():
+        notion_docs.rewrite(page["id"], name, lines)
+    save(source, page["id"], props)
+
+
+def sync_days(config, now):
+    if not config.get("daily"):
+        return {}
+    today = dt.datetime.fromtimestamp(now).astimezone().date()
+    days = dict(day_files(today))
+    if not days:
+        return {}
+    copies = {plain(p, "Path"): p["id"] for p in listed(config["handoffs"], "Path")}
+    docs = {p.name if p.suffix == ".html" else p.stem: p for p in note.notes()}
+    rows, loose = {}, []
+    pages = listed(config["daily"], "Name", "Date", "Rev")
+    for page in sorted(pages, key=lambda p: (not plain(p, "Rev"), p["created_time"])):
+        date = page["properties"]["Date"].get("date")
+        made = dt.datetime.fromtimestamp(epoch(page["created_time"]) or 0)
+        if date:
+            rows.setdefault(date["start"][:10], page)
+        elif made.date() == today:
+            loose.append(page)
+    if loose:
+        rows.setdefault(today.isoformat(), loose[0])
+    failed = {}
+    for day, found in days.items():
+        links = [link_line(x, copies, docs) for x in reversed(found["LINKS"])]
+        sections = {
+            "SESSIONS": [session_line(x) for x in reversed(found["SESSIONS"])],
+            "LINKS": [x for x in links if x],
+        }
+        try:
+            fill_day(config, day, sections, rows.get(day), now)
+        except notion_docs.NotionError as exc:
+            failed[f"daily/{day}"] = str(exc)
+    return failed
+
+
 def run():
     STATE.mkdir(parents=True, exist_ok=True)
     with open(STATE / "lock", "w", encoding="utf-8") as lock:
@@ -477,6 +602,10 @@ def run():
         failed = stamp_notes(time.time())
         copied, errors = sync_handoffs()
         failed.update(errors)
+        try:
+            failed.update(sync_days(notion_docs.gate().config(), time.time()))
+        except notion_docs.NotionError as exc:
+            failed["daily"] = str(exc)
         (STATE / "status.json").write_text(
             json.dumps({"at": note.now_iso(), "copied": copied, "failed": failed}),
             encoding="utf-8",

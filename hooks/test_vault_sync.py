@@ -213,4 +213,156 @@ with tempfile.TemporaryDirectory() as root:
         write(f"m{i}.md", "---\nid: m\n---\n\n# M\n")
     assert "notes" in mod.run()[1]
     assert not mod.note.fm_value(areas / "m1.md", "updated")
+
+    days, posts, down = {}, [], set()
+    TEMPLATE = (
+        "## TODO\n\n## NOTES\n\n<p />\n\n"
+        '<toggle heading="h2">\nSESSIONS\n</toggle>\n\n'
+        '<toggle heading="h2" color="gray">\nLINKS\n</toggle>'
+    )
+    now = time.time()
+    config = {"daily": "D", "daily_template": "T", "handoffs": "H"}
+
+    def add_day(key, date, markdown, age=3600, rev=""):
+        days[key] = {
+            "id": key,
+            "created_time": mod.dt.datetime.fromtimestamp(
+                now - age, mod.dt.timezone.utc
+            ).isoformat(),
+            "properties": {
+                "Date": {"date": {"start": date} if date else None},
+                "Rev": {"rich_text": [{"plain_text": rev}] if rev else []},
+            },
+            "markdown": markdown,
+        }
+        return days[key]
+
+    def day_call(method, path, body=None):
+        key = (path.split("/") + [""])[2]
+        if key in down:
+            raise mod.notion_docs.NotionError("HTTP 503")
+        if (method, path) == ("POST", "/pages"):
+            posts.append(body)
+            assert body["template"] == {"type": "template_id", "template_id": "T"}
+            date = body["properties"]["Date"]["date"]["start"]
+            return add_day(f"{len(posts):032x}", date, "", age=0)
+        page = days[key]
+        if method == "GET":
+            text, page["markdown"] = page["markdown"], page["markdown"] or TEMPLATE
+            return {"markdown": text}
+        if path.endswith("/markdown"):
+            page["writes"] = page.get("writes", 0) + 1
+            edit = body[body["type"]]
+            if body["type"] == "insert_content":
+                assert edit["position"] == {"type": "end"}
+                page["markdown"] += "\n\n" + edit["content"]
+                return {}
+            (change,) = edit["content_updates"]
+            assert page["markdown"].count(change["old_str"]) == 1
+            page["markdown"] = page["markdown"].replace(
+                change["old_str"], change["new_str"]
+            )
+            return {}
+        keep(page, body["properties"])
+        return {}
+
+    mod.notion_docs.call = day_call
+    mod.notion_docs.page_id = lambda page: page
+    mod.time.sleep = lambda seconds: None
+    copy = {"id": "aa-bb", "properties": {"Path": {"rich_text": []}}}
+    copy["properties"]["Path"]["rich_text"].append(
+        {"plain_text": "proj/handoffs/main.md"}
+    )
+    mod.listed = lambda source, *names: (
+        [copy] if source == "H" else list(days.values())
+    )
+    today = mod.dt.datetime.fromtimestamp(now).astimezone().date()
+
+    def daily(back, sessions, links=()):
+        path = mod.daily_note.note_path(today - mod.dt.timedelta(days=back))
+        path.parent.mkdir(exist_ok=True)
+        parts = ["## NOTES", "- mine", "---", mod.daily_note.SESSIONS, "", *sessions]
+        parts += ["", "---", mod.daily_note.LINKS, "", *links, "", "---", ""]
+        path.write_text("\n".join(parts))
+        return path
+
+    write("doc.md", "---\nid: doc\nnotion: https://n/p/1\n---\n\n# D\n")
+    write("hub.md", "---\nid: hub\nartifact_hub: https://h/a\n---\n\n# H\n")
+    write("sec.md", "---\nid: sec\narea: security\n---\n\n# S\n")
+    first = (
+        "- 07:49 proj · tmux a_b:*x* · `cd /w_t && claude --resume 1`"
+        " · [bundle](file:///b/1) · [giantmem](giantmem://session/1)"
+    )
+    second = "- 08:00 proj · `cd /w && claude --resume 2`"
+    daily(
+        0,
+        [first, second],
+        [
+            "- 07:55 handoff [handoff](/v/areas/proj/handoffs/main.md) · proj",
+            "- 07:56 handoff [handoff](/v/areas/proj/handoffs/clear/x.md) · proj",
+            "- 07:57 vault [[doc]] · proj",
+            "- 07:58 vault [[hub]] · proj",
+            "- 07:59 vault [[sec]] · proj",
+            "- 08:01 vault [[lost]] · proj",
+            "- 08:02 notion [page](https://n/p/2) · proj",
+        ],
+    )
+    daily(1, [])
+    assert mod.sync_days({"handoffs": "H"}, now) == {} and not posts
+    assert mod.sync_days(config, now) == {}
+    assert len(posts) == 1
+    page = next(iter(days.values()))
+    assert page["markdown"] == (
+        "## TODO\n\n## NOTES\n\n<p />\n\n"
+        '<toggle heading="h2">\nSESSIONS\n\n'
+        "- 08:00 proj · `cd /w && claude --resume 2`\n"
+        "- 07:49 proj · tmux a\\_b:\\*x\\* · `cd /w_t && claude --resume 1`\n"
+        '</toggle>\n\n<toggle heading="h2" color="gray">\nLINKS\n\n'
+        "- 08:02 notion [page](https://n/p/2) · proj\n"
+        "- 08:01 vault `lost` · proj\n"
+        "- 07:58 vault [hub](https://h/a) · proj\n"
+        '- 07:57 vault <mention url="https://n/p/1" /> · proj\n'
+        "- 07:56 handoff `proj/handoffs/clear/x.md` · proj\n"
+        '- 07:55 handoff <mention url="https://app.notion.com/p/aabb" /> · proj\n'
+        "</toggle>"
+    ), page["markdown"]
+    assert mod.sync_days(config, now) == {} and page["writes"] == 2
+
+    page["markdown"] = page["markdown"].replace("<p />", "typed") + "\n\nbottom"
+    daily(0, [first, second, "- 09:00 proj · `z`"])
+    assert mod.sync_days(config, now) == {} and len(posts) == 1
+    assert "\n\ntyped\n\n" in page["markdown"]
+    assert page["markdown"].endswith("LINKS\n</toggle>\n\nbottom")
+    assert "SESSIONS\n\n- 09:00" in page["markdown"]
+
+    days.clear()
+    mine = add_day("mine", None, "my own page")
+    assert mod.sync_days(config, now) == {} and len(posts) == 1
+    assert mine["properties"]["Date"]["date"]["start"] == today.isoformat()
+    assert mine["markdown"].startswith("my own page\n\n<toggle")
+    assert mod.sync_days(config, now) == {} and mine["writes"] == 2
+
+    days.clear()
+    blank = add_day("blank", None, "still loading", age=30)
+    assert mod.sync_days(config, now) == {} and "writes" not in blank
+
+    days.clear()
+    old = today - mod.dt.timedelta(days=2)
+    daily(2, [second])
+    late = add_day("late", old.isoformat(), TEMPLATE)
+    down.add("late")
+    failed = mod.sync_days(config, now)
+    assert list(failed) == [f"daily/{old}"] and "HTTP 503" in failed[f"daily/{old}"]
+    assert today.isoformat() in {
+        d["properties"]["Date"]["date"]["start"] for d in days.values()
+    }
+    down.clear()
+    assert mod.sync_days(config, now) == {} and "--resume 2" in late["markdown"]
+
+    daily(0, ["- 09:00 glpat-" + "a" * 24])
+    assert "GitLab token" in mod.sync_days(config, now)[f"daily/{today}"]
+
+    mod.sync_handoffs = lambda: (0, {"notion": "HTTP 500"})
+    mod.sync_days = lambda config, now: {"ran": "yes"}
+    assert mod.run()[1]["ran"] == "yes"
 print("ok")

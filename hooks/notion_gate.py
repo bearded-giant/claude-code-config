@@ -49,6 +49,12 @@ def filing(ti):
         ]
     if bare(ids[0]) == bare(cfg["handoffs"]):
         return ["Handoffs holds copies: write the file on disk, the sync copies it"]
+    if cfg.get("daily") and bare(ids[0]) == bare(cfg["daily"]):
+        if all(p.get("as_template") for p in ti.get("pages") or [{}]):
+            return []
+        return [
+            "Daily gets its pages from the sync: write to today's, outside its toggles"
+        ]
     if bare(ids[0]) != bare(cfg["docs"]):
         return []
     out = []

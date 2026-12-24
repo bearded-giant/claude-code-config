@@ -360,3 +360,27 @@ def fetch(url):
     if page.get("truncated"):
         raise NotionError(f"{url} came back truncated; local copy left as it was")
     return page["markdown"]
+
+
+def toggle(markdown, name):
+    found = re.search(
+        rf'^<toggle heading="h2"[^>]*>\n{re.escape(name)}[ \t]*$.*?^</toggle>$',
+        markdown,
+        re.MULTILINE | re.DOTALL,
+    )
+    return found[0] if found else ""
+
+
+def rewrite(page, name, lines):
+    old = toggle(fetch(page), name)
+    head = old.split("\n", 1)[0] or '<toggle heading="h2">'
+    body = "\n\n".join(filter(None, [name, "\n".join(lines)]))
+    new = f"{head}\n{body}\n</toggle>"
+    if new == old:
+        return
+    edit = {"content": new, "position": {"type": "end"}}
+    kind = "insert_content"
+    if old:
+        edit = {"content_updates": [{"old_str": old, "new_str": new}]}
+        kind = "update_content"
+    call("PATCH", f"/pages/{page_id(page)}/markdown", {"type": kind, kind: edit})
