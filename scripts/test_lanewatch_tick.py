@@ -303,7 +303,7 @@ def test_state_over_the_cap_asks_to_be_trimmed():
 
 def test_watch_reset_reads_new_notify_lines_only():
     fresh_state()
-    log = Path(os.environ["CONTEXT_RESET_STATE"]) / "events.log"
+    log = TMP / "reset" / "events.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text("2026-12-15 13:49:23 notify %9: old one\n")
     mod.lane_tasks.run = lambda *a, **k: (0, "%1\n%2")
