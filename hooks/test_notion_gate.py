@@ -53,15 +53,14 @@ def main():
     assert "`T` has no Kind" in call(CREATE, parent=undashed, pages=[page, bad])
     assert call(CREATE, parent=DOCS, pages=[{**bad, "as_template": True}]) == ""
 
-    for text, hit in (
-        ("SHOP_API_TOKEN=" + "4f" * 32, True),
-        ("password: " + "Ab1-" * 8, True),
-        ("vault kv patch secret/x/y CLIENT_SECRET=-", False),
-        ("API_KEY=$(cat ~/.config/some/long/path/key1)", False),
-        ("API_KEY=your_api_key_goes_here_please", False),
-        ("--vault secret/ai-tools/prod/ai-reports:vercel_token", False),
-    ):
-        assert bool(mod.secrets(text)) == hit, text
+    # the same file as packages/server/secret-samples.json in do-it.nvim, whose Node port of SECRETS runs it too
+    samples = Path(__file__).with_name("secret-samples.json").read_text()
+    for sample in json.loads(samples):
+        text = "".join(sample["parts"])
+        found = mod.secrets(text)
+        assert sample["kind"] in found if sample["kind"] else not found, text
+    twin = Path.home() / "dev/lua/do-it.nvim/packages/server/secret-samples.json"
+    assert not twin.exists() or twin.read_text() == samples, "samples drifted"
 
     fake = "glpat-" + "a" * 24
     assert "GitLab token" in call(
