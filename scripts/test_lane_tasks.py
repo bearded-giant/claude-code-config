@@ -158,6 +158,19 @@ def test_once_publishes_on_change_and_respects_the_gap():
     assert published == ["s", "s", "s"]
 
 
+def test_once_skips_an_entry_that_has_no_note():
+    note = TMP / "skip.md"
+    note.write_text("# T\n\n## 1. A\n")
+    published = []
+    mod.config = lambda: {
+        "watch": {"tick": {"heartbeat_minutes": 60}},
+        "s2": {"note": str(note)},
+    }
+    mod.publish = lambda name, cfg: published.append(name) or True
+    mod.once(force=True)
+    assert published == ["s2"]
+
+
 def test_render_shows_sessions_prs_and_waiting():
     view = {
         "sessions": [

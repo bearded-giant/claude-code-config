@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: overwatch.sh on|off|status [tmux session] | install | uninstall   (default session: the current one)
+# usage: overwatch.sh on|off|status [tmux session] | install | uninstall | watch <instance> [seconds] | unwatch <instance>   (default session: the current one)
 set -u
 cmd="${1:-status}"
 AGENTS="$HOME/Library/LaunchAgents"
@@ -37,6 +37,29 @@ EOF
 	done
 }
 
+# one tick instance on its own schedule, with none of the three loops installed
+watch() {
+	local name="$1" secs="${2:-900}" py plist
+	py="$(python3 -c 'import sys;print(sys.executable)')"
+	plist="$(plist_of "tick-$name")"
+	mkdir -p "$AGENTS" "$LOGS"
+	cat >"$plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>com.beardedgiant.overwatch-tick-$name</string>
+<key>ProgramArguments</key><array><string>$py</string><string>$HOME/.claude/scripts/overwatch_tick.py</string><string>--once</string><string>$name</string></array>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>$PATH</string><key>HOME</key><string>$HOME</string><key>TZ</key><string>${TZ:-America/New_York}</string></dict>
+<key>RunAtLoad</key><true/>
+<key>StartInterval</key><integer>$secs</integer>
+<key>StandardOutPath</key><string>$LOGS/tick-$name.out.log</string>
+<key>StandardErrorPath</key><string>$LOGS/tick-$name.out.log</string>
+</dict></plist>
+EOF
+	launchctl bootout "gui/$UID" "$plist" 2>/dev/null
+	launchctl bootstrap "gui/$UID" "$plist" && echo "loaded com.beardedgiant.overwatch-tick-$name, every ${secs}s"
+}
+
 loops() {
 	local name script secs
 	for spec in "${LOOPS[@]}"; do
@@ -57,6 +80,11 @@ uninstall)
 		launchctl bootout "gui/$UID" "$(plist_of "$name")" 2>/dev/null
 		rm -f "$(plist_of "$name")" && echo "removed com.beardedgiant.overwatch-$name"
 	done
+	;;
+watch) watch "${2:?instance name}" "${3:-900}" ;;
+unwatch)
+	launchctl bootout "gui/$UID" "$(plist_of "tick-${2:?instance name}")" 2>/dev/null
+	rm -f "$(plist_of "tick-$2")" && echo "removed com.beardedgiant.overwatch-tick-$2"
 	;;
 on | off | status)
 	sess="${2:-$(tmux display -p '#S' 2>/dev/null)}"

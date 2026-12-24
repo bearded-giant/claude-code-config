@@ -215,6 +215,76 @@ def test_run_tick_builds_a_headless_command():
     assert oct(mcp.stat().st_mode & 0o777) == "0o600"
 
 
+def test_an_allow_list_runs_without_bypass_on_its_own_prompt_and_servers():
+    fresh_state()
+    mod.call = fake_call()
+    prompt = TMP / "watch.md"
+    prompt.write_text("watch {{name}} at {{now}}\n{{state}}\n{{events}}")
+    slack = {"type": "http", "url": "https://mcp.slack.test/mcp"}
+    cfg = mod.settings(
+        {
+            "tick": {
+                "prompt": str(prompt),
+                "mcp": ["doit"],
+                "servers": {"plugin:slack:slack": slack},
+                "allow": ["Read", "mcp__plugin_slack_slack__slack_read_channel"],
+            }
+        }
+    )
+    assert mod.run_tick("lab", cfg, [], time.time())
+    c = calls[0]
+    cmd = c["cmd"]
+    assert cmd[cmd.index("--permission-mode") + 1] == "dontAsk"
+    assert (
+        cmd[cmd.index("--allowedTools") + 1]
+        == "Read,mcp__plugin_slack_slack__slack_read_channel"
+    )
+    assert c["text"].startswith("watch lab at ") and "{{" not in c["text"]
+    mcp = Path(cmd[cmd.index("--mcp-config") + 1])
+    assert json.loads(mcp.read_text())["mcpServers"] == {
+        "doit": {"type": "stdio", "command": "node"},
+        "plugin:slack:slack": slack,
+    }
+
+
+def test_a_tick_only_entry_watches_holds_and_heartbeat_alone():
+    fresh_state()
+    mod.call = fake_call()
+    solo = TMP / "solo.json"
+    solo.write_text(json.dumps({"solo": {"tick": {"heartbeat_minutes": 60}}}))
+    watched = []
+    kept = (mod.lane_tasks.CONFIG, mod.watch_reset, mod.watch_github)
+    mod.lane_tasks.CONFIG = solo
+    mod.watch_reset = lambda *a: watched.append("reset")
+    mod.watch_github = lambda *a: watched.append("github")
+    try:
+        now = time.time()
+        mod.write_json(mod.home("solo") / "seen.json", {"born": now - 3601})
+        mod.once(now=now)
+    finally:
+        mod.lane_tasks.CONFIG, mod.watch_reset, mod.watch_github = kept
+    assert not watched
+    rec = json.loads((mod.home("solo") / "ticks.jsonl").read_text().splitlines()[-1])
+    assert rec["ok"] and rec["events"] == ["heartbeat"]
+
+
+def test_once_for_one_name_leaves_the_other_instances_alone():
+    fresh_state()
+    mod.call = fake_call()
+    two = TMP / "two.json"
+    two.write_text(json.dumps({"one": {"tick": {}}, "other": {"tick": {}}}))
+    kept = mod.lane_tasks.CONFIG
+    mod.lane_tasks.CONFIG = two
+    try:
+        mod.enqueue("one", "manual", "run requested")
+        mod.enqueue("other", "manual", "run requested")
+        mod.once(now=time.time(), only="one")
+    finally:
+        mod.lane_tasks.CONFIG = kept
+    assert len(calls) == 1 and not mod.queued("one")
+    assert len(mod.queued("other")) == 1
+
+
 def test_run_tick_skips_while_another_holds_the_lock():
     fresh_state()
     mod.call = fake_call()

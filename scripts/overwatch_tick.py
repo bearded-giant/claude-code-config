@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# usage: overwatch_tick.py --loop [seconds] | --once | --run <name> [text] | --event <name> <kind> <text> | --hold <name> <when> <note> | --holds <name> | --drop-hold <name> <id> | --status <name> | --knows <pane|session|worktree|agent> <term>...
+# usage: overwatch_tick.py --loop [seconds] | --once [name] | --run <name> [text] | --event <name> <kind> <text> | --hold <name> <when> <note> | --holds <name> | --drop-hold <name> <id> | --status <name> | --knows <pane|session|worktree|agent> <term>...
 import fcntl
 import json
 import os
@@ -33,6 +33,9 @@ DEFAULTS = {
     "max_per_hour": 6,
     "timeout_seconds": 900,
     "mcp": [],
+    "servers": {},
+    "allow": [],
+    "prompt": "",
 }
 
 
@@ -311,7 +314,7 @@ def prompt_for(name, cfg, events, now):
         "state": state,
         "events": "\n".join(lines),
     }
-    text = PROMPT.read_text(encoding="utf-8")
+    text = Path(cfg["prompt"] or PROMPT).expanduser().read_text(encoding="utf-8")
     for k, v in fills.items():
         text = text.replace("{{" + k + "}}", v)
     return text
@@ -365,7 +368,8 @@ def run_tick(name, cfg, events, now):
         mcp.touch(mode=0o600)
         os.chmod(mcp, 0o600)
         mcp.write_text(
-            json.dumps({"mcpServers": mcp_servers(cfg["mcp"])}), encoding="utf-8"
+            json.dumps({"mcpServers": {**mcp_servers(cfg["mcp"]), **cfg["servers"]}}),
+            encoding="utf-8",
         )
         env = {
             k: v
@@ -379,7 +383,7 @@ def run_tick(name, cfg, events, now):
             "--model",
             MODELS.get(cfg["model"], "opus"),
             "--permission-mode",
-            "bypassPermissions",
+            "dontAsk" if cfg["allow"] else "bypassPermissions",
             "--no-session-persistence",
             "--settings",
             json.dumps({"disableAllHooks": True}),
@@ -389,6 +393,8 @@ def run_tick(name, cfg, events, now):
             "--output-format",
             "json",
         ]
+        if cfg["allow"]:
+            cmd += ["--allowedTools", ",".join(cfg["allow"])]
         start = time.time()
         rc, out, err = call(
             cmd, prompt_for(name, cfg, events, now), d, env, cfg["timeout_seconds"]
@@ -503,8 +509,10 @@ def knows(target, terms):
     return lane, hits
 
 
-def once(now=None, force=None):
+def once(now=None, force=None, only=None):
     for name, entry in instances().items():
+        if only and name != only:
+            continue
         t = now or time.time()
         cfg = settings(entry)
         d = home(name)
@@ -512,8 +520,9 @@ def once(now=None, force=None):
         seen.setdefault("born", t)
         try:
             release_holds(name, t)
-            watch_reset(name, entry, seen)
-            watch_github(name, entry, cfg, seen, t)
+            if entry.get("tmux_session"):
+                watch_reset(name, entry, seen)
+                watch_github(name, entry, cfg, seen, t)
             heartbeat(name, cfg, seen, t)
         # pylint: disable-next=broad-exception-caught
         except Exception as exc:  # noqa: BLE001
@@ -594,10 +603,10 @@ def main():
     if a[:1] == ["--loop"]:
         loop(int(a[1]) if len(a) > 1 else 60)
     elif a[:1] == ["--once"]:
-        once()
+        once(only=a[1] if len(a) > 1 else None)
     elif a[:1] == ["--run"] and len(a) > 1:
         enqueue(a[1], "manual", " ".join(a[2:]) or "run requested", key="manual")
-        once(force=a[1])
+        once(force=a[1], only=a[1])
         status(a[1])
     elif a[:1] == ["--event"] and len(a) > 3:
         print(enqueue(a[1], a[2], " ".join(a[3:])) or "already queued")

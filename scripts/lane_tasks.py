@@ -462,6 +462,8 @@ def sessions_sig(view):
 
 def once(force=False):
     for name, cfg in config().items():
+        if "note" not in cfg:
+            continue
         st = load_state(name)
         rows = lanes(cfg.get("tmux_session", name))
         session = cfg.get("tmux_session", name)
