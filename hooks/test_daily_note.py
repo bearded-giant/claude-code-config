@@ -121,6 +121,11 @@ def main() -> None:
         assert f"[bundle](file://{mod.BUNDLES}/-slug-proj/abcdef1234567890)" in text
         assert "[giantmem](giantmem://session/abcdef1234567890)" in text
 
+        # /clear starts a new session id in the same terminal
+        cleared = {**base, "session_id": "fedcba0987654321"}
+        run({**cleared, "hook_event_name": "SessionStart", "source": "clear"})
+        assert today_text().count("claude --resume fedcba0987654321") == 1
+
         # artifact publish logs title + url once
         html = Path(d) / "page.html"
         html.write_text("<html><head><title>Daily Inbox</title></head></html>")

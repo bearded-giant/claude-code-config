@@ -262,7 +262,7 @@ def main():
         return
     event = data.get("hook_event_name")
     if event == "SessionStart":
-        if data.get("source") in ("startup", "resume") and interactive():
+        if data.get("source") in ("startup", "resume", "clear") and interactive():
             append([session_entry(context(data))])
         return
     if event != "PostToolUse":
