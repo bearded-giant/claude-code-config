@@ -328,6 +328,16 @@ with tempfile.TemporaryDirectory() as root:
     ), page["markdown"]
     assert mod.sync_days(config, now) == {} and page["writes"] == 2
 
+    plain_page, vault_file = page["markdown"], mod.daily_note.note_path(today)
+    vault_text = vault_file.read_text()
+    cards = {**config, "cards": "https://c.test/"}
+    assert mod.sync_days(cards, now) == {} and vault_file.read_text() == vault_text
+    assert page["markdown"] == plain_page.replace(
+        "SESSIONS\n\n", f"SESSIONS\n\n[All sessions](https://c.test/d/{today})\n"
+    ).replace("--resume 1`", "--resume 1` · [card](https://c.test/s/1)")
+    assert mod.sync_days(config, now) == {} and page["markdown"] == plain_page
+    page["writes"] = 2
+
     page["markdown"] = page["markdown"].replace("<p />", "typed") + "\n\nbottom"
     daily(0, [first, second, "- 09:00 proj · `z`"])
     assert mod.sync_days(config, now) == {} and len(posts) == 1

@@ -480,9 +480,11 @@ def sync_handoffs():
     return sum(rel not in failed for rel, _, _ in due), failed
 
 
-def session_line(line):
+def session_line(line, base=""):
+    session = SESSION_ID.search(line)
     head, tick, rest = LOCAL_LINK.sub("", line[2:]).partition("`")
-    return "- " + re.sub(r"([\\*_<~$\[\]])", r"\\\1", head) + tick + rest
+    card = f" · [card]({base}/s/{session[1]})" if base and session else ""
+    return "- " + re.sub(r"([\\*_<~$\[\]])", r"\\\1", head) + tick + rest + card
 
 
 def link_line(line, copies, docs):
@@ -587,10 +589,14 @@ def sync_days(config, now):
     if loose:
         rows.setdefault(today.isoformat(), loose[0])
     failed = {}
+    base = config.get("cards", "").rstrip("/")
     for day, found in days.items():
         links = [link_line(x, copies, docs) for x in reversed(found["LINKS"])]
+        lines = [session_line(x, base) for x in reversed(found["SESSIONS"])]
+        if base and lines:
+            lines.insert(0, f"[All sessions]({base}/d/{day})")
         sections = {
-            "SESSIONS": [session_line(x) for x in reversed(found["SESSIONS"])],
+            "SESSIONS": lines,
             "LINKS": [x for x in links if x],
         }
         try:
