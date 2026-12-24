@@ -15,6 +15,10 @@ SECRETS = {
     "Slack token": r"\bxox[abeprs]-[A-Za-z0-9-]{20,}",
     "Notion token": r"\b(?:ntn_|secret_)[A-Za-z0-9]{40,}",
     "Atlassian token": r"\bATATT[A-Za-z0-9_=-]{30,}",
+    "credential assignment": (
+        r"(?i)\b\w*(?:token|secret|password|api_key)\s*[:=]\s*[\"']?"
+        r"(?=[^\s\"']*\d)[\w+/-]{24,}"
+    ),
     "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY",
     "JWT": r"\beyJ[A-Za-z0-9_-]{20,}\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}",
     "URL with a password": r"\b[a-z][a-z0-9+]*://[^\s:/@]+:[^\s@<>{}$*]{6,}@(?!localhost|127\.)",

@@ -53,6 +53,16 @@ def main():
     assert "`T` has no Kind" in call(CREATE, parent=undashed, pages=[page, bad])
     assert call(CREATE, parent=DOCS, pages=[{**bad, "as_template": True}]) == ""
 
+    for text, hit in (
+        ("SHOP_API_TOKEN=" + "4f" * 32, True),
+        ("password: " + "Ab1-" * 8, True),
+        ("vault kv patch secret/x/y CLIENT_SECRET=-", False),
+        ("API_KEY=$(cat ~/.config/some/long/path/key1)", False),
+        ("API_KEY=your_api_key_goes_here_please", False),
+        ("--vault secret/ai-tools/prod/ai-reports:vercel_token", False),
+    ):
+        assert bool(mod.secrets(text)) == hit, text
+
     fake = "glpat-" + "a" * 24
     assert "GitLab token" in call(
         CREATE, parent=DOCS, pages=[{**page, "content": fake}]
