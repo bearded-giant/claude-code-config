@@ -138,12 +138,17 @@ def build_html(note: Path, out: Path, args) -> None:
         page = re.sub(r'\s*<a class="companion"[^>]*>[^<]*</a>', "", page)
     if not args.eyebrow:
         page = re.sub(r'\s*<p class="eyebrow"></p>', "", page)
+    if args.logo:
+        mark = re.sub(r"<\?xml[^>]*\?>|<!--.*?-->", "", args.logo.read_text(), flags=re.S).strip()
+        page = page.replace('<div class="gutter masthead">', f'<div class="gutter masthead has-logo">\n    <div class="logo">{mark}</div>', 1)
     if args.note_page:
         page = page.replace('<meta name="source-note"', f'{NOTE_META}\n<meta name="source-note"', 1)
         page = page.replace('<p class="stamp">', f'<p class="stamp">{NOTE_FLAG}</p>\n      <p class="stamp">', 1)
     if shots:
         page += SHOT_JS
     if args.hub:
+        # the hub's frame is sandboxed and cannot leave its own page
+        page = re.sub(r'<a (?=[^>]*href="https?://)(?![^>]*target=)', '<a target="_blank" rel="noopener" ', page)
         page = HUB_HEAD + page + (MERMAID if diagrams else "")
     out.write_text(page)
     print(f"{out}  {stamp}  toc={len(toc)} diagrams={len(diagrams)} shots={len(shots)}")
@@ -227,6 +232,7 @@ def main() -> None:
                     help="vault note for the source-note meta when the input is a distilled copy")
     ap.add_argument("--doc-title", help="<title> name when the H1 carries a subtitle")
     ap.add_argument("--eyebrow", default="")
+    ap.add_argument("--logo", type=Path, help="svg mark drawn in the title band")
     ap.add_argument("--companion-url")
     ap.add_argument("--companion-name", help="bold text in the note to link, and the header link label")
     ap.add_argument("--replace", nargs=2, action="append", default=[], metavar=("OLD", "NEW"),

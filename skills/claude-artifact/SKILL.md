@@ -57,7 +57,7 @@ Kind = note only when the user says note; anything else is a document. A note pa
    ```bash
    python3 ~/.claude/skills/claude-artifact/scripts/build_doc.py <note.md> --out <scratchpad>/<stem>.html --rev N \
      [--source-note <vault note.md>] [--doc-title "<Name>"] [--eyebrow "<Area · Kind>"] \
-     [--companion-url <url> --companion-name "<bold text in note>"] \
+     [--companion-url <url> --companion-name "<bold text in note>"] [--logo <mark.svg>] \
      [--replace "<note-only line>" "<artifact line>"] [--docx <note dir>/gdoc/<stem>.docx]
    ```
    HTML note (`.html`): the note is already the page and `build_doc.py` reads md only. Copy it to the scratchpad, drop the leading `<!-- --- ... --- -->` metadata comment, distill per `## Content`, add the stamp (step 2) and `source-note` meta (step 3), publish that copy; hub takes the same file. No TOC is added: the note's layout stands.

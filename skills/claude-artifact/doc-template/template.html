@@ -75,6 +75,10 @@ body {
 }
 .band { background: var(--band); color: var(--band-ink); }
 .masthead { display: grid; gap: 14px; padding-block: 44px 36px; }
+.masthead.has-logo { grid-template-columns: 112px minmax(0, 1fr); column-gap: 28px; }
+.masthead.has-logo > * { grid-column: 2; }
+.masthead.has-logo > .logo { grid-column: 1; grid-row: 1 / span 3; align-self: center; }
+.logo svg { display: block; width: 100%; height: auto; }
 .eyebrow, .stamp, .toc-label, .toc-num, th, .h2-num {
   font-family: var(--f-label);
   font-weight: 400;
@@ -184,6 +188,7 @@ td code { white-space: nowrap; overflow-wrap: normal; }
 .shot.open figcaption { color: #ffffff; }
 @media (max-width: 860px) {
   .masthead { padding-block: 32px 28px; }
+  .masthead.has-logo { grid-template-columns: 72px minmax(0, 1fr); column-gap: 16px; }
   .page { padding-block: 28px 64px; }
   .layout { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .toc { position: static; padding: 14px; background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 8px; }
