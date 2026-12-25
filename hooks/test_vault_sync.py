@@ -9,6 +9,7 @@ from pathlib import Path
 with tempfile.TemporaryDirectory() as root:
     os.environ["OBSIDIAN_VAULT"] = root
     os.environ["VAULT_SYNC_STATE"] = f"{root}/state"
+    os.environ["DOIT_DATA_DIR"] = f"{root}/doit"
     import vault_sync as mod
 
     calls, pages, projects = [], {}, {}
@@ -368,6 +369,59 @@ with tempfile.TemporaryDirectory() as root:
     }
     down.clear()
     assert mod.sync_days(config, now) == {} and "--resume 2" in late["markdown"]
+
+    days.clear()
+    doit = Path(root, "doit", "lists", "daily.json")
+    doit.parent.mkdir(parents=True)
+
+    def finish(*todos):
+        doit.write_text(json.dumps({"todos": list(todos)}))
+
+    def todo(text, back, hour, **more):
+        at = mod.dt.datetime.combine(
+            today - mod.dt.timedelta(days=back), mod.dt.time(hour)
+        )
+        return {"text": text, "done": True, "completed_at": at.timestamp(), **more}
+
+    daily(0, [second])
+    kept = "## TODO\n\n## NOTES\n\ntyped\n\n"
+    done_page = add_day("done", today.isoformat(), TEMPLATE.replace("<p />", "typed"))
+    bare_page = add_day("bare", old.isoformat(), TEMPLATE)
+    finish(
+        todo("[setup] 7. proj: set A_KEY (dep on #3)", 0, 0),
+        todo("[ping] ask *DE*", 0, 1),
+        todo("glpat-" + "a" * 24, 0, 2),
+        todo("[ops] open again", 0, 3, done=False),
+        {"text": "no time", "done": True, "completed_at": None},
+    )
+    assert mod.sync_days(config, now) == {}
+    assert done_page["markdown"].startswith(
+        kept + '<toggle heading="h2">\nDONE\n\n'
+        "- 02:00 Hidden: the title holds a credential\n"
+        "- 01:00 ask \\*DE\\*\n"
+        "- 00:00 proj: set A\\_KEY\n"
+        '</toggle>\n\n<toggle heading="h2">\nSESSIONS\n\n- 08:00'
+    ), done_page["markdown"]
+    assert "DONE" not in bare_page["markdown"]
+    writes = done_page["writes"]
+    assert mod.sync_days(config, now) == {} and done_page["writes"] == writes
+
+    doit.write_text("{")
+    assert mod.sync_days(config, now) == {} and "ask" in done_page["markdown"]
+    finish()
+    assert mod.sync_days(config, now) == {}
+    assert "\nDONE\n</toggle>" in done_page["markdown"]
+
+    mod.daily_note.note_path(today).unlink()
+    finish(todo("late one", 0, 4))
+    assert mod.sync_days(config, now) == {}
+    assert "- 04:00 late one" in done_page["markdown"]
+    assert "--resume 2" in done_page["markdown"]
+
+    finish(todo("phone only", 4, 4))
+    count = len(posts)
+    assert mod.sync_days(config, now) == {} and len(posts) == count + 1
+    assert "- 04:00 phone only" in days[f"{len(posts):032x}"]["markdown"]
 
     daily(0, ["- 09:00 glpat-" + "a" * 24])
     assert "GitLab token" in mod.sync_days(config, now)[f"daily/{today}"]

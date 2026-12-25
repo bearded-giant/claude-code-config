@@ -37,6 +37,11 @@ YOUNG_SECONDS = 120
 DAY_SECTIONS = {"SESSIONS": daily_note.SESSIONS, "LINKS": daily_note.LINKS}
 SESSION_ID = re.compile(r"giantmem://session/([\w-]+)")
 LOCAL_LINK = re.compile(r" · \[[^\]]*\]\((?:file|giantmem)://[^)]*\)")
+DOIT = Path(os.environ.get("DOIT_DATA_DIR", "~/.local/share/nvim/doit")).expanduser()
+TODO_TITLE = re.compile(
+    r"(?:claude:\s*)?(?:\[[^\][]+\]\s*)?(?:\d+[a-z]*\.\s+)?(.*?)(?:\s*\(dep on [^)]*\))?\s*",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def is_live():
@@ -480,11 +485,33 @@ def sync_handoffs():
     return sum(rel not in failed for rel, _, _ in due), failed
 
 
+def escaped(text):
+    return re.sub(r"([\\*_<~$\[\]])", r"\\\1", text)
+
+
+def done_lines():
+    try:
+        doc = json.loads((DOIT / "lists" / "daily.json").read_text(encoding="utf-8"))
+        done = [t for t in doc["todos"] if t.get("done") and t.get("completed_at")]
+    except (OSError, ValueError, KeyError):
+        # None leaves the sections as they are; {} would empty them
+        return None
+    days = {}
+    for todo in sorted(done, key=lambda t: t["completed_at"], reverse=True):
+        at = dt.datetime.fromtimestamp(todo["completed_at"]).astimezone()
+        title = " ".join(TODO_TITLE.fullmatch(todo["text"])[1].split())
+        if notion_docs.gate().secrets(title):
+            title = "Hidden: the title holds a credential"
+        line = f"- {at:%H:%M} {escaped(title)}"
+        days.setdefault(at.date().isoformat(), []).append(line)
+    return days
+
+
 def session_line(line, base=""):
     session = SESSION_ID.search(line)
     head, tick, rest = LOCAL_LINK.sub("", line[2:]).partition("`")
     card = f" · [card]({base}/s/{session[1]})" if base and session else ""
-    return "- " + re.sub(r"([\\*_<~$\[\]])", r"\\\1", head) + tick + rest + card
+    return "- " + escaped(head) + tick + rest + card
 
 
 def link_line(line, copies, docs):
@@ -507,11 +534,13 @@ def link_line(line, copies, docs):
     return line.replace(wiki[0], f'<mention url="{page}" />' if page else shown)
 
 
-def day_files(today):
+def day_files(today, done=()):
     for back in range(DAYS):
         day = today - dt.timedelta(days=back)
         path = daily_note.note_path(day)
         if not path.is_file():
+            if day.isoformat() in done:
+                yield day.isoformat(), {}
             continue
         text = path.read_text(encoding="utf-8")
         found = {
@@ -522,7 +551,7 @@ def day_files(today):
             ]
             for name, heading in DAY_SECTIONS.items()
         }
-        if any(found.values()):
+        if any(found.values()) or day.isoformat() in done:
             yield day.isoformat(), found
 
 
@@ -539,7 +568,7 @@ def landed(page_id):
 def fill_day(config, day, sections, page, now):
     source = config["daily"]
     body = "\n\n".join("\n".join(lines) for lines in sections.values())
-    rev = notion_docs.digest(body)
+    rev = notion_docs.digest(json.dumps(sections))
     if page and plain(page, "Rev") == rev:
         return
     notion_docs.check(body)
@@ -564,7 +593,8 @@ def fill_day(config, day, sections, page, now):
     if young and not landed(page["id"]):
         return
     for name, lines in sections.items():
-        notion_docs.rewrite(page["id"], name, lines)
+        above = "SESSIONS" if name == "DONE" else ""
+        notion_docs.rewrite(page["id"], name, lines, above)
     save(source, page["id"], props)
 
 
@@ -572,7 +602,8 @@ def sync_days(config, now):
     if not config.get("daily"):
         return {}
     today = dt.datetime.fromtimestamp(now).astimezone().date()
-    days = dict(day_files(today))
+    done = done_lines()
+    days = dict(day_files(today, done or {}))
     if not days:
         return {}
     copies = {plain(p, "Path"): p["id"] for p in listed(config["handoffs"], "Path")}
@@ -591,14 +622,13 @@ def sync_days(config, now):
     failed = {}
     base = config.get("cards", "").rstrip("/")
     for day, found in days.items():
-        links = [link_line(x, copies, docs) for x in reversed(found["LINKS"])]
-        lines = [session_line(x, base) for x in reversed(found["SESSIONS"])]
-        if base and lines:
-            lines.insert(0, f"[All sessions]({base}/d/{day})")
-        sections = {
-            "SESSIONS": lines,
-            "LINKS": [x for x in links if x],
-        }
+        sections = {} if done is None else {"DONE": done.get(day, [])}
+        if found:
+            links = [link_line(x, copies, docs) for x in reversed(found["LINKS"])]
+            lines = [session_line(x, base) for x in reversed(found["SESSIONS"])]
+            if base and lines:
+                lines.insert(0, f"[All sessions]({base}/d/{day})")
+            sections.update({"SESSIONS": lines, "LINKS": [x for x in links if x]})
         try:
             fill_day(config, day, sections, rows.get(day), now)
         except notion_docs.NotionError as exc:

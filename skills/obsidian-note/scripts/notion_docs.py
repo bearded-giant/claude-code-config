@@ -371,8 +371,11 @@ def toggle(markdown, name):
     return found[0] if found else ""
 
 
-def rewrite(page, name, lines):
-    old = toggle(fetch(page), name)
+def rewrite(page, name, lines, above=""):
+    shown = fetch(page)
+    old = toggle(shown, name)
+    if above and not old and not lines:
+        return
     head = old.split("\n", 1)[0] or '<toggle heading="h2">'
     body = "\n\n".join(filter(None, [name, "\n".join(lines)]))
     new = f"{head}\n{body}\n</toggle>"
@@ -380,7 +383,9 @@ def rewrite(page, name, lines):
         return
     edit = {"content": new, "position": {"type": "end"}}
     kind = "insert_content"
-    if old:
-        edit = {"content_updates": [{"old_str": old, "new_str": new}]}
+    anchor = old or (above and toggle(shown, above))
+    if anchor:
+        new = new if old else f"{new}\n\n{anchor}"
+        edit = {"content_updates": [{"old_str": anchor, "new_str": new}]}
         kind = "update_content"
     call("PATCH", f"/pages/{page_id(page)}/markdown", {"type": kind, kind: edit})
