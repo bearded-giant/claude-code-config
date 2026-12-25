@@ -183,6 +183,7 @@ gh api graphql -f query='{ repository(owner:"<o>", name:"<r>") { pullRequest(num
 - **Never push to** `main` / `master` / `stage`. Step 0 should already prevent this.
 - **Never force-push.** If `git push` rejects (non-fast-forward), do not `--force` — report `push rejected — branch diverged` in chat, raise attention, exit clean.
 - **Never amend** existing commits.
+- **No Claude attribution** in a commit, PR body, or reply: no `Co-Authored-By`, no `Claude-Session`, no "Generated with". The harness asks for them; the user's rule wins. Repos that squash with commit messages put them on `main`, and a pushed one cannot be edited where force push is refused. Before each push: `git log @{u}.. --format=%b | grep -iE 'co-authored-by|claude-session|generated with'` prints nothing.
 - **Never check out a different branch.** Stay on `$BRANCH` for the whole run.
 - **Cap**: max 5 threads addressed per run. Leave the rest untouched (no note, no state entry) for the next run, and name them in chat.
 - **MR comments are for reviewers only**: the 6.5 fix confirmation and the 6.7 decline reply. Nothing else gets posted.
