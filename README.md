@@ -214,7 +214,7 @@ Only generated links and files are pruned. OpenCode has no scheduler, so `/loop`
 
 ### Slack intake
 
-Two `config/lanewatch.json` instances read the Slack conversations listed under `vars.conversations`, as the signed-in user and read only. `slack-intake-gate` (Haiku) looks for messages the reader has not read and wakes it. `slack-intake` (Fable) classes each one, tests claims on Haku's data, files asks and bugs as Haku requests, and posts the rest to one private channel, `vars.home`. Both run on an allow list, and their one Bash rule is `scripts/slack_intake.py`, which owns every other outside call. To read another conversation, add an `{id, name}` object: it is read from that moment on.
+Two `config/lanewatch.json` instances read the Slack conversations listed under `vars.conversations`, as the signed-in user and read only. `slack-intake-gate` (Haiku) looks for messages the reader has not read and wakes it. `slack-intake` (Fable) classes each one, tests claims on Haku's data, files asks and bugs as Haku requests, and posts the rest to one private channel, `vars.home`. Both run on an allow list, and their one Bash rule is `scripts/slack_intake.py`, which owns every other outside call. To read another conversation, add an `{id, name}` object: it is read from that moment on. The instance ships with `vars.dry` true, so a stray run or command writes nothing outside its state folder; set it to false to go live.
 
 | Path | Purpose |
 |---------|---------|

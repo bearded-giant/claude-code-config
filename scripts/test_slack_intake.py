@@ -1047,6 +1047,11 @@ def test_an_instance_holds_exactly_the_tools_its_prompt_needs(w, name, page, all
     assert {t.split("__")[1] for t in allow if t.startswith("mcp__")} == servers
 
 
+def test_it_ships_dry():
+    # the cutover from the explorer watch sets this to false, here and in the config
+    assert CONFIG["slack-intake"]["tick"]["vars"]["dry"] is True
+
+
 def test_the_watch_command_is_this_instances_own():
     script, *args = CONFIG["slack-intake"]["tick"]["watch"][1:]
     assert SCRIPT == f"python3 {script}"

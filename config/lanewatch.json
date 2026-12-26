@@ -135,7 +135,7 @@
         "me": "U02PZBJ8D5J",
         "store": 65874,
         "file_store": 184386,
-        "dry": false
+        "dry": true
       },
       "allow": [
         "Bash(python3 /Users/bryan/.claude/scripts/slack_intake.py:*)",
