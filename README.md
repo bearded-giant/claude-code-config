@@ -170,6 +170,7 @@ Only generated links and files are pruned. Runtime files get a private `.sync.ba
 | Command | Purpose |
 |---------|---------|
 | `/swarm-exec <plan>` | Parallel execution via `workflows/swarm-exec.js`: plan -> implementers -> validator + tests (never commits) |
+| `/orchestrate <scope>` | One session runs a multi-piece scope as the orchestrator: it holds the plan, the tasks file and the decision log, hands each piece to a subagent with its own context and worktree, takes back a short result, then verifies, ships and babysits itself. Pairs with `/auto` |
 
 ### Features
 

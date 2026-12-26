@@ -42,6 +42,7 @@
 |-------|---------|
 | `/burn` | Burn down the ready lines of the session tasks file in file order (`--file`, `--section`, `--max`, `--dry-run`) |
 | `/auto <scope> \| off` | Autonomous mode: analyze the scope and ask every clarification up front, post `AUTO RUN STARTED`, then work end to end without questions, ship each tested piece, babysit every MR, log each call made alone in the feature's `decisions.md`, and end with `/wrap` as the done signal; `hooks/auto_mode.py` enforces it at Stop |
+| `/orchestrate <scope>` | Orchestrator session: holds the plan, the tasks file and the decision log, hands each piece to a subagent with its own context and worktree, takes back a short result block, then verifies, ships and babysits itself. Pairs with `/auto` |
 | `/tasks-prune` | Verify the session tasks file against live code, MR state, `daily`, and its docs: close landed lines, close `me:` lines whose `daily` item is done and `decide:` lines whose question is resolved, add `decide:` lines for unmirrored Open Questions, close dropped lines as won't-fix, rewrite drifted ones (`--file`, `--mr`, `--auto`, `--dry-run`) |
 
 ## Workspace
