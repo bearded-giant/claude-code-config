@@ -224,6 +224,64 @@ assert (
     == ""
 )
 
+
+# subagents: one mid-turn silences the ready lines, whichever kind the harness calls it
+def with_subagents(*subs):
+    main = Path(transcript(GITLAB_NEW))
+    folder = main.with_suffix("") / "subagents"
+    folder.mkdir(parents=True)
+    for i, (stop_reason, age) in enumerate(subs):
+        f = folder / f"agent-a{i}.jsonl"
+        recs = [
+            {"type": "user", "message": {"content": "go"}},
+            {"type": "assistant", "message": {"stop_reason": stop_reason}},
+            {"type": "api-request"},
+        ]
+        f.write_text("\n".join(json.dumps(r) for r in recs))
+        os.utime(f, (time.time() - age,) * 2)
+    return str(main)
+
+
+def stop_with(path, *kinds, status="running"):
+    return run(
+        {
+            "hook_event_name": "Stop",
+            "session_id": "s3",
+            "transcript_path": path,
+            "background_tasks": [{"type": k, "status": status} for k in kinds],
+        }
+    )
+
+
+mr_answers[key] = None
+RUNNING, FINISHED, STALE = ("tool_use", 5), ("end_turn", 5), ("tool_use", 3600)
+for kind in ("subagent", "teammate"):
+    assert stop_with(with_subagents(FINISHED, RUNNING), kind) == "", kind
+    for quiet in ((FINISHED,), (STALE,), (FINISHED, STALE), ()):
+        assert "1.1 fix parser" in stop_with(with_subagents(*quiet), kind), quiet
+
+# a fresh transcript whose agent the harness no longer runs does not count
+assert "1.1 fix parser" in stop_with(with_subagents(RUNNING))
+assert "1.1 fix parser" in stop_with(with_subagents(RUNNING), "shell")
+assert "1.1 fix parser" in stop_with(
+    with_subagents(RUNNING), "subagent", status="completed"
+)
+
+# the other two checks still block while a subagent runs
+mr_answers[key] = False
+out = stop_with(with_subagents(RUNNING), "subagent")
+assert "ai-tooling/monitor feat-x" in out and "fix parser" not in out, out
+mod.turn_off("s3w", wrap=True)
+out = run(
+    {
+        "hook_event_name": "Stop",
+        "session_id": "s3w",
+        "transcript_path": with_subagents(RUNNING),
+        "background_tasks": [{"type": "subagent", "status": "running"}],
+    }
+)
+assert "`wrap` skill" in out, out
+
 # MR exists and nothing ready -> pass, and the branch is cached so it is not looked up again
 ready_now.clear()
 mr_answers[key] = True

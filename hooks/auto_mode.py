@@ -11,6 +11,8 @@ from pathlib import Path
 BYPASS_ENV = "AUTO_MODE_GATE"
 STATE_DIR = Path("/tmp/claude-auto-mode")
 DEFAULT_BRANCHES = {"main", "master", "stage", "develop", "HEAD"}
+# past the 600 s a foreground Bash call may stay silent
+WORKER_QUIET_SECONDS = 900
 AUTO_PROMPT = re.compile(r"^/auto(?:\s+(.*))?$", re.DOTALL)
 TO_LINE = re.compile(r"^To (\S+)\s*$")
 # git push porcelain-ish summary: " <flag> <summary> <src> -> <dst>"; ! is rejected
@@ -231,6 +233,29 @@ def session_tasks(cwd):
     return path, p.ready(p.parse_tasks(path.read_text(encoding="utf-8")))
 
 
+def workers_running(data):
+    # an idle teammate stays "running" in the list, so its transcript decides
+    if not any(
+        t.get("type") in ("subagent", "teammate") and t.get("status") == "running"
+        for t in data.get("background_tasks") or []
+    ):
+        return False
+    links = load("created_links_gate")
+    main_path = os.path.expanduser(data.get("transcript_path") or "")
+    folder = Path(main_path.removesuffix(".jsonl"), "subagents")
+    for path in folder.glob("agent-*.jsonl"):
+        if time.time() - path.stat().st_mtime > WORKER_QUIET_SECONDS:
+            continue
+        last = {}
+        for rec in links.records_of(path):
+            if rec.get("type") in ("user", "assistant"):
+                last = rec
+        stop_reason = (last.get("message") or {}).get("stop_reason")
+        if stop_reason in (None, "tool_use"):
+            return True
+    return False
+
+
 def on_stop(data):
     # one block per stop, so a model that cannot comply never loops
     if data.get("stop_hook_active") or os.environ.get(BYPASS_ENV, "").lower() == "off":
@@ -253,6 +278,8 @@ def on_stop(data):
         return
     cwd = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
     path, ready = session_tasks(cwd)
+    if ready and workers_running(data):
+        ready = []
     shipped = {tuple(s) for s in state.get("shipped", [])}
     unshipped = []
     for repo, branch in pushes_since(
