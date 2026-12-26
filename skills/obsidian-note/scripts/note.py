@@ -221,6 +221,33 @@ def notion_url(path):
     return fm_value(path, "notion")
 
 
+NOTE_ONLY = ("<!-- note-only:start -->", "<!-- note-only:end -->")
+
+
+# notion drops html comments, so the marks of a part no published page may show go back around it
+def keep_local(old, new):
+    def key(line):
+        return re.sub(r"[*\s]", "", line)
+
+    for block in re.findall(rf"{NOTE_ONLY[0]}\n(.*?){NOTE_ONLY[1]}", old, re.DOTALL):
+        inner = [key(line) for line in block.splitlines() if line.strip()]
+        if not inner:
+            continue
+        lines = new.split("\n")
+        keys = [key(line) for line in lines]
+        first = keys.index(inner[0]) if inner[0] in keys else len(keys)
+        if inner[-1] not in keys[first:]:
+            return None
+        last = keys.index(inner[-1], first)
+        lines[first : last + 1] = [
+            NOTE_ONLY[0],
+            *lines[first : last + 1],
+            NOTE_ONLY[1],
+        ]
+        new = "\n".join(lines)
+    return new
+
+
 def cmd_pull(a):
     path = Path(a.note).expanduser()
     url = notion_url(path)
@@ -237,11 +264,17 @@ def cmd_pull(a):
         body = notion_docs.local_images(body, path, text[end:])
     except notion_docs.NotionError as exc:
         sys.exit(str(exc))
+    body = keep_local(text[end:], notion_docs.incoming(body).strip())
+    if body is None:
+        sys.exit(
+            f"{path}: a {NOTE_ONLY[0]} part was reworded in Notion, so its marks have no"
+            " place in the pulled text. nothing written: merge the page by hand"
+        )
     title = (parse_fm(path) or {})["title"][0]
     log = re.search(r"^## Artifact revisions\s*$.*", text, re.MULTILINE | re.DOTALL)
     tail = f"\n{log[0].strip()}\n" if log else ""
     path.write_text(
-        f"{text[:end]}\n\n# {title}\n\n{notion_docs.incoming(body).strip()}\n{tail}",
+        f"{text[:end]}\n\n# {title}\n\n{body}\n{tail}",
         encoding="utf-8",
     )
     set_fm(path, notion_rev=rev)

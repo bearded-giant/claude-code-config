@@ -99,6 +99,21 @@ def main():
 
         assert run("push", str(path))[2] is None
 
+        start, end = note.NOTE_ONLY
+        head = path.read_text().split("\n# Old title\n")[0]
+        mine = f"{start}\nStatus, mine\n\n- on since `x`\n{end}\n\nShown"
+        path.write_text(f"{head}\n# Old title\n\n{mine}\n")
+        state["markdown"] = "Status, mine\n\n- on since **`x`**\n\nShown, edited"
+        assert run("pull", str(path))[2] is None
+        assert (
+            f"{start}\nStatus, mine\n\n- on since **`x`**\n{end}\n\nShown, edited"
+            in path.read_text()
+        )
+        before, state["markdown"] = path.read_text(), "Shown alone"
+        assert "merge the page by hand" in run("pull", str(path))[2]
+        assert path.read_text() == before
+        state["markdown"] = "from notion"
+
         leak = Path(d, "leak.md")
         leak.write_text("glpat-" + "a" * 24)
         n = len(calls)
