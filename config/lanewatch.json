@@ -139,7 +139,7 @@
       },
       "allow": [
         "Bash(python3 /Users/bryan/.claude/scripts/slack_intake.py:*)",
-        "Read",
+        "Read(//Users/bryan/Recharge-Notes/areas/ai-reports/customer-journey-forecast-the-claims-checked-against-the-data.md)",
         "Edit(//Users/bryan/Recharge-Notes/areas/ai-reports/customer-journey-forecast-the-claims-checked-against-the-data.md)",
         "Edit(//Users/bryan/.local/state/claude-lanewatch/tick/slack-intake/state.md)",
         "Edit(//Users/bryan/.local/state/claude-lanewatch/tick/slack-intake/in.txt)",

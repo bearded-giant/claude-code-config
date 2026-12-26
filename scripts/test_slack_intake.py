@@ -1025,7 +1025,7 @@ GATE_ALLOW = SLACK_READS | {f"Bash({SCRIPT}:*)"}
 TICK_ALLOW = (
     GATE_ALLOW
     | EDITS
-    | {"Read", "mcp__plugin_slack_slack__slack_read_file"}
+    | {f"Read(/{mod.LIST})", "mcp__plugin_slack_slack__slack_read_file"}
     | {f"mcp__haku-admin__{t}" for t in HAKU.split()}
 )
 
