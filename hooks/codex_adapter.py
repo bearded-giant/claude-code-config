@@ -62,10 +62,10 @@ def tool_calls(data):
         yield shared.translate_tool_call({"name": name, "args": args})
 
 
-def routed_hooks(data):
+def routed_hooks(data, hooks=HOOKS):
     event = data["hook_event_name"]
     if event not in ("PreToolUse", "PostToolUse"):
-        yield data, HOOKS.get(event, "").split()
+        yield data, hooks.get(event, "").split()
         return
     for name, args in tool_calls(data):
         payload = {**data, "tool_name": name, "tool_input": args}
@@ -139,12 +139,12 @@ def transcript_records(path):
             }
 
 
-def dispatch(data):
+def dispatch(data, hooks=HOOKS):
     event = data["hook_event_name"]
     texts, reasons = [], []
-    for payload, hooks in routed_hooks(data):
+    for payload, names in routed_hooks(data, hooks):
         raw = json.dumps(payload)
-        for hook in hooks:
+        for hook in names:
             chunk = shared.run_hook(hook, raw, data.get("cwd", ""))
             text, control = shared._extract_text_and_control(chunk)
             if text:
@@ -177,6 +177,20 @@ def dispatch(data):
     return {}
 
 
+def start_daemon():
+    binary = Path.home() / ".local/bin/giantmem"
+    if binary.is_file():
+        try:
+            subprocess.run(
+                [str(binary), "daemon", "start"],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+
 def handle(data):
     if shared.is_tidelock_run(data):
         return {}
@@ -184,17 +198,7 @@ def handle(data):
     data = {**data, "provider": "codex"}
     state = STATES.get(event)
     if event == "SessionStart":
-        binary = Path.home() / ".local/bin/giantmem"
-        if binary.is_file():
-            try:
-                subprocess.run(
-                    [str(binary), "daemon", "start"],
-                    capture_output=True,
-                    timeout=5,
-                    check=False,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+        start_daemon()
     if event == "UserPromptSubmit":
         data["prompt"] = re.sub(
             r"^\$(auto|babysit)(?=\s|$)", r"/\1", data.get("prompt", "")

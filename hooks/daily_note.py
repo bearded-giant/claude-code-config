@@ -128,9 +128,9 @@ def context(data):
         )
         else "claude"
     )
-    if data.get("provider") == "codex":
-        provider = "codex"
-    if provider == "codex" and not tpath:
+    if data.get("provider") in ("codex", "opencode"):
+        provider = data["provider"]
+    if provider in ("codex", "opencode") and not tpath:
         slug = ""
     elif provider in ("agy", "codex"):
         slug = re.sub(r"[^A-Za-z0-9_-]", "-", str(cwd)) if cwd else provider

@@ -458,6 +458,10 @@ def waiting_done(items: list) -> list:
 def resume_command(provider, session_id):
     if provider == "codex":
         return f"codex resume {session_id or '--last'}"
+    if provider == "opencode":
+        return (
+            f"opencode --session {session_id}" if session_id else "opencode --continue"
+        )
     cli_bin = "agy" if provider == "agy" else "claude"
     return f"{cli_bin} --resume {session_id}" if session_id else f"{cli_bin} --continue"
 
