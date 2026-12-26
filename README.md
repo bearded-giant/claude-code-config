@@ -33,7 +33,7 @@ The install script handles everything:
 2. Clones [giant-tooling](https://github.com/bearded-giant/giant-tooling) as a sibling directory if missing
 3. Creates symlink: `lib/workspace/` -> `giant-tooling/workspace/`
 4. Runs stow to wire `~/.claude`, then seeds `~/.claude/settings.json` with `sync_settings.py`
-5. Projects the Claude setup into Antigravity and Codex when installed
+5. Projects the Claude setup into Antigravity, Codex and OpenCode when installed
 6. Prints any shell env lines you need to add
 7. Verifies the install, including the giantmem CLI from giant-tooling, and exits non-zero if anything is missing
 
@@ -149,6 +149,23 @@ The first row shows the model, reasoning effort, working directory, Git branch a
 Re-auth warnings stay on the first row so they survive a one-row footer. A red `✗` means the check failed. A dim `~` means the check could not reach the service. The provider forwards CLI configuration paths and Vault connection settings for gcloud, ADC, GitLab, GitHub and Vault checks. The footer runs independently of hook approval and skips Claude account switching.
 
 Only generated links and files are pruned. Runtime files get a private `.sync.bak` before a merge. Editing a generated TOML value makes it a local override. Remove its line to resume syncing that setting. With a custom `CODEX_HOME`, skills default to its `skills/` directory. Use `--skills-dir` to select a different destination.
+
+## OpenCode Projection
+
+Run `python3 scripts/sync-opencode.py` with Python 3.11+ and GNU stow, or use `./install.sh`. It writes the gitignored `opencode/` package and stows it into `~/.config/opencode/` (or `$OPENCODE_CONFIG_DIR`), file by file, so anything else living in that directory stays put. `--dry-run` previews paths and `--check` exits 1 on drift. Add `--from-head` to read `CLAUDE.md`, `config/repos.csv` and `settings.json` from the last commit, which is what the plugin does each time it loads.
+
+OpenCode reads both `opencode.json` and `opencode.jsonc` from its config directory and merges them. The projection owns `opencode.jsonc`, so keep your own settings (model, theme, keybinds, instructions) in `opencode.json` and `cli.json`. Mine live in a separate dotfiles stow package that targets the same directory.
+
+| Claude source | OpenCode behavior |
+|---|---|
+| Personal guidance and repo map | `AGENTS.md`, with a short section up top that maps Claude tool names to OpenCode ones. Project `CLAUDE.md` files load natively wherever a directory has no `AGENTS.md`; the rest (a `CLAUDE.md` beside an `AGENTS.md`, `.claude/rules/`, project memory) arrives through the hooks. |
+| Skills, commands and enabled plugin workflows | `skills/` and `commands/`. Every workflow keeps its slash name (`/wrap`, `/ship-it`, `/babysit`), and a command the model may run on its own is also projected as a skill. Plugin names flatten to the skill name, so `kai:open-mr` is `open-mr`. Explicit-only workflows stay hidden from the model, and names already taken by a built-in command or by a file you put there yourself are left alone. |
+| Disabled and Claude-only skills | `permissions` deny rules in `opencode.jsonc`. OpenCode also reads `~/.claude/skills` and `~/.agents/skills` on its own, so anything the projection leaves out is denied by name. |
+| Agents | `agents/*.md` as subagents. `opus`, `sonnet` and `haiku` map to the matching Anthropic model; anything else inherits the session model. Gemini bridge proxies are omitted. |
+| MCP servers | `mcp.servers` in `opencode.jsonc`, from `~/.claude.json`, `settings.json` and enabled plugins. Run `opencode mcp list`, then `opencode mcp auth <name>` for each HTTP server that wants a sign-in. |
+| Hooks | `plugins/claude-hooks.js` hands each event to `hooks/opencode_adapter.py`. See [hook coverage](hooks/README.md#opencode_adapterpy). |
+
+Only generated links and files are pruned. OpenCode has no scheduler, so `/loop` workflows run once per ask. The server runs hooks, not the terminal you type in, so tmux pane state is not tracked for OpenCode sessions.
 
 ## Key Commands
 

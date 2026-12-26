@@ -123,6 +123,11 @@ if command -v codex &>/dev/null || [ -d "${CODEX_HOME:-$HOME/.codex}" ]; then
     python3 "$CONFIG_DIR/scripts/sync-codex.py"
     green "  projected: restart Codex and review the new hooks with /hooks"
 fi
+if command -v opencode &>/dev/null || [ -d "${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}" ]; then
+    echo "projecting config for opencode..."
+    python3 "$CONFIG_DIR/scripts/sync-opencode.py"
+    green "  projected: $CONFIG_DIR -> ${OPENCODE_CONFIG_DIR:-~/.config/opencode}"
+fi
 echo ""
 
 # -- symlink scripts/ccmd into ~/.local/bin -----------------------------------
@@ -187,6 +192,12 @@ if command -v agy &>/dev/null || [ -d "$HOME/.gemini" ]; then
     [ -L "$HOME/.gemini/config/skills.json" ]               && dim "  ok: ~/.gemini/config/skills.json (stowed)" || { red "  missing or not stowed: ~/.gemini/config/skills.json"; ok=1; }
     [ -f "$HOME/.gemini/config/mcp_config.json" ]           && dim "  ok: ~/.gemini/config/mcp_config.json" || { red "  missing: ~/.gemini/config/mcp_config.json"; ok=1; }
     [ -f "$HOME/.gemini/config/rules/10-core-guidelines.md" ] && dim "  ok: ~/.gemini/config/rules/10-core-guidelines.md" || { red "  missing: ~/.gemini/config/rules/10-core-guidelines.md"; ok=1; }
+fi
+if command -v opencode &>/dev/null || [ -d "${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}" ]; then
+    oc_dir="${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}"
+    [ -L "$oc_dir/AGENTS.md" ]               && dim "  ok: $oc_dir/AGENTS.md (stowed)" || { red "  missing or not stowed: $oc_dir/AGENTS.md"; ok=1; }
+    [ -L "$oc_dir/opencode.jsonc" ]          && dim "  ok: $oc_dir/opencode.jsonc (stowed)" || { red "  missing or not stowed: $oc_dir/opencode.jsonc"; ok=1; }
+    [ -L "$oc_dir/plugins/claude-hooks.js" ] && dim "  ok: $oc_dir/plugins/claude-hooks.js (stowed)" || { red "  missing or not stowed: $oc_dir/plugins/claude-hooks.js"; ok=1; }
 fi
 
 echo ""

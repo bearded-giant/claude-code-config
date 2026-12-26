@@ -180,6 +180,19 @@ On allowed `PreToolUse` reads/writes inside the workspace, lazily injects newly 
 - Stop runs shared checks with Codex's last reply and available JSONL tool history. A second stop skips further continuations. When Codex provides compatible transcript records, the normalized session bundle uses `codex resume <id>`. Without a transcript, history-dependent checks have limited coverage.
 - The adapter and `codex_statusline.js` set `@claude_provider=codex`, model, pane state, context and subagent counts. Interrupt restores ready state. SessionEnd clears the pane.
 
+## opencode_adapter.py
+
+`scripts/sync-opencode.py` stows `opencode_plugin.js` into the OpenCode config directory as `plugins/claude-hooks.js`. The plugin turns OpenCode's hooks into Claude hook payloads, pipes each one to `opencode_adapter.py`, and applies the answer. The adapter translates tool names and argument keys, then reuses the Codex adapter's routing. It skips tidelock workers.
+
+- SessionStart fires on a session's first prompt and supplies workspace, feature, memory and repo Claude context, session tasks and daily notes. It leaves out any `CLAUDE.md` OpenCode already loads on its own (a directory with no `AGENTS.md`). Prompt submission handles recall, standing constraints and `/auto`. Both arrive as `<context key="claude-session">` and `<context key="claude-prompt">` instruction blocks; the prompt block is replaced on every prompt.
+- A generated command opens with its own `/name <args>` line, and only that line is sent as the prompt, so hooks that match a typed slash command still do.
+- PreToolUse covers `shell`, `edit`, `write`, `patch` and any tool that is not built in. A deny from a guard fails the tool call with the guard's reason. PostToolUse covers `shell`, `edit`, `write` and `patch`: index, notes, handoff stamps, Greptile re-review.
+- Stop runs when the session goes idle, with a transcript built from the turn's prompt and tool calls plus the last reply. A block is sent back as a follow-up message; a second stop in a row is let through.
+- The plugin runs inside the OpenCode server, which may not be the pane you type in, so `TMUX` and `TMUX_PANE` are removed before any hook runs and pane state is not updated. Subagent sessions get no session or stop hooks.
+- When it loads, the plugin runs `scripts/sync-opencode.py --from-head --quiet` in the background to refresh the projection.
+
+Tests: `pytest hooks/test_opencode_adapter.py hooks/test_sync_opencode.py`.
+
 ## Hook Wiring Summary
 
 Most events run through `dispatch.py`, which loads several modules in one process so an event pays one interpreter start instead of N. It calls each module's `main()` with the same stdin, merges every `additionalContext` into one object, joins any `systemMessage` notices and a `sessionTitle` into that object, and lets a control object (a block or permission decision) win alone. It catches everything a module raises, including `SystemExit`, and logs the traceback to `~/.cache/giantmem/hook.log` — without that log a crashing hook is indistinguishable from a quiet one.

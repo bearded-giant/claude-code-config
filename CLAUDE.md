@@ -93,6 +93,7 @@ Trigger (any): renamed/removed/added slash command, skill, agent, hook, CLI flag
 
 ## Stow
 Codex uses the same sources through `scripts/sync-codex.py` on install and Codex SessionStart. Edit Claude sources here and regenerate the gitignored `codex/` links, settings and hooks.
+OpenCode: `scripts/sync-opencode.py` builds the gitignored `opencode/` package (rules, skills, commands, agents, MCP servers, the `claude-hooks` plugin) and GNU-stows it into `~/.config/opencode/` on `./install.sh` and each time that plugin loads; the hand-owned files (`opencode.json`, `cli.json`) are the dotfiles package `~/dotfiles/opencode/.config/opencode/`. Never edit either set in `~/.config/opencode`.
 GNU stow. NEVER edit files in `~/.config` or other home locations directly: edit source repo, re-stow. Claude config `~/dev/claude-code-config/` → `~/.claude` (and `scripts/sync-antigravity.py` builds the gitignored `antigravity/` package here and GNU-stows it into `~/.gemini/config/` on `./install.sh` and Antigravity `SessionStart`, merging only `mcp_config.json` and CLI `settings.json` in place); Wezterm `~/dotfiles/wezterm/.config/wezterm/`; shell `~/dotfiles/shell/.bashrc`; tmux `~/dotfiles/tmux/.config/tmux/`.
 
 ## Repo Map
