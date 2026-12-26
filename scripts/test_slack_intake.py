@@ -920,6 +920,7 @@ def test_dry_writes_nothing_outside_and_reads_no_token(w, cli):
     w.prs, w.tasks = [pull()], [task()]
     for args in (
         ("tell", "--item", key),
+        ("list-pull",),
         ("list-push",),
         ("hold", "701"),
         ("release", "12"),

@@ -567,7 +567,9 @@ def explorer_prs(what):
     return explorer(f"{base}/contents/{urllib.parse.quote(what)}", *RAW)
 
 
-def list_pull():
+def list_pull(it):
+    if it.dry:
+        return f"dry: would pull {LIST}"
     return run(("python3", NOTE, "pull", LIST), timeout=120).strip()
 
 
@@ -1050,7 +1052,7 @@ def dispatch(it, a):
         "wake": lambda: wake(it, a.count),
         "check-text": lambda: check_text(it, a.key, text_in(it, a)),
         "explorer-prs": lambda: explorer_prs(a.what),
-        "list-pull": list_pull,
+        "list-pull": lambda: list_pull(it),
         "list-push": lambda: list_push(it),
         "capture": lambda: capture(a.url),
         "hold": lambda: hold(it, a.number),
