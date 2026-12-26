@@ -140,6 +140,12 @@ def test_a_session_turned_on_by_its_tmux_option_is_in_scope():
     assert out is not None and out["decision"] == "block"
 
 
+def test_a_pane_turned_on_by_its_own_option_is_in_scope():
+    reset(session="work", **{"@claude_ctx": "12", "@claude_rollover": "on"})
+    out = run_hook({"session_id": "s10"})
+    assert out is not None and out["decision"] == "block"
+
+
 def test_low_context_blocks_with_a_wrap_order():
     reset(**{"@claude_ctx": "12"})
     out = run_hook({"session_id": "s1"})

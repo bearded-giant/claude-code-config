@@ -1,11 +1,18 @@
 ---
 name: orchestrate
 description: >-
-  Run a multi-piece scope as an orchestrator: this session holds the plan, the tasks file and the decision log, hands each piece to a subagent with its own context and worktree, takes back a short result, verifies, ships and babysits itself, so its own context lasts the whole scope. Auto-fires when user says "orchestrate this", "orchestrated run", "supervised run", "be the orchestrator", "a subagent per piece", "keep this session alive", or invokes /orchestrate <scope>, and when a handoff names this skill. Pairs with /auto (`/auto <scope>` sets the rules of the run, this sets who does the work).
+  Long-horizon work in one session that manages itself: autonomous by default (it turns auto mode on, asks every clarification up front, then runs without questions), hands each piece to a subagent with its own context and worktree, ships and babysits itself, and rolls its own pane over to a fresh session from its handoff when context runs low, so nobody wraps or restarts by hand. Auto-fires when user says "orchestrate this", "orchestrated run", "supervised run", "be the orchestrator", "a subagent per piece", "run this long horizon", "manage the sessions yourself", or invokes /orchestrate [--supervised] <scope>, and when a handoff's paste prompt names it. Any repo. `--supervised` keeps mid-run questions.
 ---
 <!-- caveman:compressed -->
 
-Orchestrator session. Scope = `$ARGUMENTS` (plan, tasks file, handoff), else the scope agreed in this conversation. Invoking this skill is the user's opt-in to one subagent a piece: it overrides CLAUDE.md `## Agent Tool Use` "MUST NOT spawn agents for single-file edits" for the pieces of this scope, and nothing else in it.
+Orchestrator session. Scope = `$ARGUMENTS` (plan, tasks file, handoff, branches), else the scope agreed in this conversation. Invoking this skill is the user's opt-in to one subagent a piece: it overrides CLAUDE.md `## Agent Tool Use` "MUST NOT spawn agents for single-file edits" for the pieces of this scope, and nothing else in it.
+
+## Start
+
+1. Mode. Default autonomous: `python3 ~/.claude/hooks/auto_mode.py --on "<scope>"`, then `commands/auto.md` steps 1 to 4 (load, analyze against live state, every clarification by AskUserQuestion, `AUTO RUN STARTED`) and its `## Rules of engagement`. `--supervised`, or the user says to ask as it goes: no auto mode, a question is asked when it is hit.
+2. Resume. A handoff that says `auto mode: on` is this run continued: asks are settled, so no clarification unless live state contradicts the handoff. Restart a babysit loop for each open MR/PR it lists.
+3. Rollover on for this pane: `tmux set-option -p -t "$TMUX_PANE" @claude_rollover on`. `hooks/context_reset.py` then orders a wrap when context runs low and starts a fresh session in the pane from the handoff's paste prompt. No `$TMUX_PANE`: say once that rollover is the user's, go on.
+4. Tranches. A scope in tranches is worked in order in this one run. A tranche whose first step only the user can take: ask for it in step 1, or the line is BLOCKED and the run goes on with what does not depend on it.
 
 ## Who does what
 
@@ -14,7 +21,7 @@ Orchestrator session. Scope = `$ARGUMENTS` (plan, tasks file, handoff), else the
 | scope, tasks file, `decisions.md`, questions | reads the code, edits, runs the piece's tests |
 | worktrees, briefs, order, parallelism | commits in its worktree, `caveman-commit` format |
 | verify, push, `ship-it`, babysit loop, cross-model review | returns the result block, nothing else |
-| the report | never pushes, opens an MR/PR, merges, edits the tasks file or `.giantmem/` |
+| the report, the wrap | never pushes, opens an MR/PR, merges, edits the tasks file or `.giantmem/` |
 
 ## Loop
 
@@ -38,7 +45,7 @@ Orchestrator session. Scope = `$ARGUMENTS` (plan, tasks file, handoff), else the
    questions: <for the orchestrator>
    surprises: <a claim in the brief that the code proved false>
    ```
-6. Verify cheaply: `git -C <wt> log --oneline -n <k>`, `git -C <wt> show --stat <sha>`, the piece's test command once, output to a scratchpad file and its last lines read. Read a diff only for a flagged or security-sensitive piece. Failed check: `SendMessage` the same worker with the failing lines. Two failed rounds: stop that piece (CLAUDE.md two-failures rule).
+6. Verify cheaply: `git -C <wt> log --oneline -n <k>`, `git -C <wt> show --stat <sha>`, the piece's test command once, output to a scratchpad file and its last lines read. Read a diff only for a flagged or security-sensitive piece. Failed check: `SendMessage` the same worker with the failing lines. Two failed rounds: stop that piece (CLAUDE.md two-failures rule; in auto mode the line is BLOCKED).
 7. Ship yourself: push, `ship-it`, `/loop 5m /babysit <worktree>` in the turn the MR/PR opens. A line tagged `(review: cross-model)` gets its review before it ships.
 8. Record: close the line with `(sha …)` or `(mr …)`, write the `decisions.md` row for each call a worker's question or surprise forced.
 
@@ -51,11 +58,19 @@ Orchestrator session. Scope = `$ARGUMENTS` (plan, tasks file, handoff), else the
 
 ## Questions and surprises
 
-A worker never asks the user. Its `questions:` come to you: answer from the scope, the code or `decisions.md` and `SendMessage` it back. Only the user can settle it: outside `/auto` AskUserQuestion; inside `/auto` the line is BLOCKED per `commands/auto.md`. A `surprises:` entry that breaks a later piece changes the scope doc before that piece is briefed.
+A worker never asks the user. Its `questions:` come to you: answer from the scope, the code or `decisions.md` and `SendMessage` it back. Only the user can settle it: `--supervised` AskUserQuestion; autonomous, the line is BLOCKED per `commands/auto.md` and asked in the wrap. A `surprises:` entry that breaks a later piece changes the scope doc before that piece is briefed.
 
-## When this session runs low
+## Rollover
 
-Stop dispatching. Let running workers return, land or park their commits, then run the `wrap` skill. The handoff names every unlanded commit by worktree and sha and every agent still listed by `ListAgents`, and its `Start here` says to resume under this skill.
+The context-reset hook blocks a stop with a wrap order. Then:
+
+1. Dispatch nothing new. Let running workers return; land or park their commits. The exit stops background work, babysit loops included.
+2. Run the `wrap` skill. Handoff: `auto mode: on` when it is, the scope path, the `decisions.md` path, every open MR/PR, every unlanded commit by worktree and sha. Its paste prompt is `/orchestrate <handoff path>` (add `--supervised` when that is the mode).
+3. End on wrap's `safe to exit: yes`. The hook exits this session and starts the next in this pane. Do not run `auto_mode.py --off`: the run is not over.
+
+## End
+
+Scope done: `python3 ~/.claude/hooks/auto_mode.py --off` when auto mode is on, `tmux set-option -p -u -t "$TMUX_PANE" @claude_rollover`, then the `wrap` skill. Its report is the exit report.
 
 ## Never
 
@@ -63,3 +78,4 @@ Stop dispatching. Let running workers return, land or park their commits, then r
 - A subagent whose only job is to check your own work.
 - A worker that pushes, ships, merges, deploys, or writes outside its worktree.
 - Building a piece yourself to save a dispatch while the scope still has pieces left: the context it costs is the session's life.
+- Past a hard stop of CLAUDE.md `### Autonomous mode`: each blocks its own item, not the run.
