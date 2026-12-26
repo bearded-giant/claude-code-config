@@ -24,6 +24,7 @@ PROJECTS = Path.home() / ".claude" / "projects"
 MODELS = {"o": "opus", "f": "fable", "s": "sonnet", "h": "haiku"}
 STATE_CAP = 4096
 KEEP_RUNS = 50
+WATCH_SECONDS = 20
 DEFAULTS = {
     "brief": "",
     "model": "o",
@@ -36,6 +37,8 @@ DEFAULTS = {
     "servers": {},
     "allow": [],
     "prompt": "",
+    "vars": {},
+    "watch": [],
 }
 
 
@@ -269,6 +272,19 @@ def watch_github(name, entry, cfg, seen, now):
     seen["prod"] = {**(old or {}), **prod}
 
 
+def watch_command(name, argv):
+    try:
+        r = subprocess.run(
+            argv, capture_output=True, text=True, timeout=WATCH_SECONDS, check=True
+        )
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        log(name, f"watch error {exc!r}")
+        return
+    line = r.stdout.partition("\n")[0].strip()
+    if line:
+        enqueue(name, "watch", line, key="watch")
+
+
 def heartbeat(name, cfg, seen, now):
     since = seen.get("last_tick") or seen["born"]
     if now - since >= cfg["heartbeat_minutes"] * 60 and not queued(name):
@@ -306,6 +322,10 @@ def prompt_for(name, cfg, events, now):
         state += f"\n\n(state.md is {size} bytes, over {STATE_CAP}: trim it this tick.)"
     lines = [f"- [{e['kind']}] {stamp(e['at'])} {e['text']}" for e in events]
     fills = {
+        **{
+            k: v if isinstance(v, str) else json.dumps(v)
+            for k, v in cfg["vars"].items()
+        },
         "name": name,
         "brief": cfg["brief"] or "(none)",
         "now": time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(now)),
@@ -394,6 +414,8 @@ def run_tick(name, cfg, events, now):
             "json",
         ]
         if cfg["allow"]:
+            # user settings hold their own allow rules, which add to the flag's
+            cmd += ["--setting-sources", "local"]
             cmd += ["--allowedTools", ",".join(cfg["allow"])]
         start = time.time()
         rc, out, err = call(
@@ -523,6 +545,8 @@ def once(now=None, force=None, only=None):
             if entry.get("tmux_session"):
                 watch_reset(name, entry, seen)
                 watch_github(name, entry, cfg, seen, t)
+            if cfg["watch"]:
+                watch_command(name, cfg["watch"])
             heartbeat(name, cfg, seen, t)
         # pylint: disable-next=broad-exception-caught
         except Exception as exc:  # noqa: BLE001

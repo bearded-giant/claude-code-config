@@ -2,6 +2,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import sys
 import tempfile
 import time
 from datetime import datetime
@@ -245,6 +246,93 @@ def test_an_allow_list_runs_without_bypass_on_its_own_prompt_and_servers():
         "doit": {"type": "stdio", "command": "node"},
         "plugin:slack:slack": slack,
     }
+
+
+def test_user_settings_are_left_out_exactly_when_an_allow_list_is_set():
+    fresh_state()
+    mod.call = fake_call()
+    for tick in ({}, {"allow": ["Read"]}):
+        assert mod.run_tick("lab", mod.settings({"tick": tick}), [], time.time())
+    bypass, allowed = (c["cmd"] for c in calls)
+    assert "--setting-sources" not in bypass
+    assert allowed[allowed.index("--setting-sources") + 1] == "local"
+
+
+def test_vars_fill_the_prompt_and_built_in_keys_win():
+    fresh_state()
+    prompt = TMP / "vars.md"
+    prompt.write_text("{{name}}|{{home}}|{{conversations}}|{{dry}}|{{events}}")
+    cfg = mod.settings(
+        {
+            "tick": {
+                "prompt": str(prompt),
+                "vars": {
+                    "name": "not me",
+                    "home": "C1",
+                    "conversations": [{"id": "C2"}, "D3"],
+                    "dry": True,
+                },
+            }
+        }
+    )
+    ev = [{"at": 0, "kind": "manual", "text": "says {{home}}"}]
+    text = mod.prompt_for("lab", cfg, ev, time.time())
+    assert text.startswith('lab|C1|[{"id": "C2"}, "D3"]|true|- [manual] ')
+    assert text.endswith("says {{home}}")
+
+
+def watch_pass(argv, born=None):
+    fresh_state()
+    mod.call = fake_call()
+    conf = TMP / "watch.json"
+    conf.write_text(json.dumps({"eye": {"tick": {"watch": argv}}}))
+    kept = mod.lane_tasks.CONFIG
+    mod.lane_tasks.CONFIG = conf
+    try:
+        now = time.time()
+        mod.write_json(mod.home("eye") / "seen.json", {"born": born or now})
+        mod.once(now=now)
+    finally:
+        mod.lane_tasks.CONFIG = kept
+    log = mod.home("eye") / "tick.log"
+    return log.read_text() if log.exists() else ""
+
+
+def test_a_watch_command_queues_its_first_line_as_one_event():
+    log = watch_pass([sys.executable, "-c", "print('2 replies'); print('more')"])
+    assert "event watch: 2 replies\n" in log and "more" not in log
+    assert len(calls) == 1 and "[watch]" in calls[0]["text"]
+    mod.enqueue("eye", "watch", "a", key="watch")
+    mod.watch_command("eye", [sys.executable, "-c", "print('b')"])
+    assert [(e["kind"], e["text"], e["key"]) for e in mod.queued("eye")] == [
+        ("watch", "a", "watch")
+    ]
+
+
+def test_a_quiet_watch_command_queues_nothing():
+    for code in ("", "print()", "print(); print('second line')"):
+        watch_pass([sys.executable, "-c", code])
+        assert not calls and not mod.queued("eye"), code
+
+
+def test_a_broken_watch_command_is_logged_and_the_pass_goes_on():
+    kept = mod.WATCH_SECONDS
+    mod.WATCH_SECONDS = 0.5
+    try:
+        for argv, fault in (
+            (
+                [sys.executable, "-c", "print('x'); raise SystemExit(3)"],
+                "CalledProcess",
+            ),
+            ([sys.executable, "-c", "import time; time.sleep(30)"], "TimeoutExpired"),
+            ([str(TMP / "no-such-command")], "FileNotFoundError"),
+        ):
+            log = watch_pass(argv, born=1.0)
+            assert f"watch error {fault}" in log, log
+            assert "event watch" not in log
+            assert len(calls) == 1 and "[heartbeat]" in calls[0]["text"]
+    finally:
+        mod.WATCH_SECONDS = kept
 
 
 def test_a_tick_only_entry_watches_holds_and_heartbeat_alone():
