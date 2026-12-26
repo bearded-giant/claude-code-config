@@ -17,6 +17,10 @@ STATE = Path(
 )
 USAGE = Path.home() / ".cache" / "claude-usage" / "cache.json"
 SAFE = re.compile(r"safe to exit:\s*(yes|no)\b", re.IGNORECASE)
+# line start only: prose that mentions the verdict is not a wrap
+WRAPPED = re.compile(
+    r"^[^\w\n]*safe to exit:[^\w\n]*(yes|no)\b", re.IGNORECASE | re.MULTILINE
+)
 BACKGROUND_WAIT = 600
 EXIT_WAIT = 90
 SHELLS = {"bash", "zsh", "sh", "fish"}
@@ -499,6 +503,8 @@ def main():
     pane = os.environ.get("TMUX_PANE")
     if not pane or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli").startswith("sdk"):
         return
+    if WRAPPED.search(last_text(data)):
+        tmux("set-option", "-p", "-t", pane, "@claude_wrapped", "1")
     cfg = config()
     if not in_scope(tmux("display", "-p", "-t", pane, "#S"), cfg):
         return

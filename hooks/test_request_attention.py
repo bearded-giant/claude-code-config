@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -40,11 +41,11 @@ def attention(*args):
     )
 
 
-def state(arg, entrypoint="cli"):
+def state(arg, entrypoint="cli", stdin=""):
     subprocess.run(
         ["bash", str(HERE / "claude_tmux_state.sh"), arg],
         env={**env, "CLAUDE_CODE_ENTRYPOINT": entrypoint},
-        input="",
+        input=stdin,
         text=True,
         check=True,
     )
@@ -92,6 +93,15 @@ try:
     attention("MR !1 ready: pipeline green")
     assert notified() == 3
 
+    # wrapped + attention survive prompts nobody typed, and drop on a real one
+    tmux("set-option", "-p", "-t", pane, "@claude_wrapped", "1")
+    for prompt in ("<task-notification>\n<task-id>a", "/babysit x"):
+        state("submit", stdin=json.dumps({"prompt": prompt}))
+        assert opt("@claude_wrapped") == "1" and opt("@claude_attention") != ""
+    state("submit", stdin=json.dumps({"prompt": "next thing"}))
+    assert opt("@claude_wrapped") == "" and opt("@claude_attention") == ""
+    tmux("set-option", "-p", "-t", pane, "@claude_wrapped", "1")
+
     state("ask")
     assert opt("@claude_state") == "ask"
     # a nested `claude mcp list` from the statusline inherits TMUX_PANE; its SessionEnd must not wipe the pane
@@ -101,6 +111,7 @@ try:
     state("off")
     assert (
         opt("@claude_state") == ""
+        and opt("@claude_wrapped") == ""
         and opt("@claude_attention") == ""
         and opt("@claude_attention_sent") == ""
         and opt("@claude_attention_ack") == ""

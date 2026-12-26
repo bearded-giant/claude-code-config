@@ -19,13 +19,14 @@ off)
 	tmux set-option "${t[@]}" -u @claude_state \; set-option "${t[@]}" -u @claude_state_at \; \
 		set-option "${t[@]}" -u @claude_attention \; set-option "${t[@]}" -u @claude_attention_sent \; set-option "${t[@]}" -u @claude_attention_ack \; \
 		set-option "${t[@]}" -u @claude_agents \; set-option "${t[@]}" -u @claude_ctx \; set-option "${t[@]}" -u @claude_err \; set-option "${t[@]}" -u @claude_model \; \
-		set-option "${t[@]}" -u @claude_provider \; set-option "${t[@]}" -u @claude_session_id
+		set-option "${t[@]}" -u @claude_provider \; set-option "${t[@]}" -u @claude_session_id \; set-option "${t[@]}" -u @claude_wrapped
 	;;
 submit)
-	# a /babysit loop tick is not you typing: its idle ticks skip step 7, so the flag its last full run set must survive
+	# a /babysit loop tick is not you typing: its idle ticks skip step 7, so the flag its last full run set must survive; a background task notice is not you either
 	case $in in
 	*'"prompt":"/babysit'* | *'"prompt": "/babysit'* | *'"prompt":"$babysit'* | *'"prompt": "$babysit'*) ;;
-	*) tmux set-option "${t[@]}" -u @claude_attention ;;
+	*'"prompt":"<task-notification'* | *'"prompt": "<task-notification'*) ;;
+	*) tmux set-option "${t[@]}" -u @claude_attention \; set-option "${t[@]}" -u @claude_wrapped ;;
 	esac
 	tmux set-option "${t[@]}" @claude_agents 0 \; \
 		set-option "${t[@]}" @claude_state busy \; set-option "${t[@]}" @claude_state_at "$(date +%s)"

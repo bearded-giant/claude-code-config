@@ -50,6 +50,9 @@ def fake_tmux(*args, data=None):  # pylint: disable=unused-argument
         }.get(args[-1], "")
     if args[0] == "show-option":
         return panes.get(args[-1], "")
+    if args[0] == "set-option":
+        panes[args[-2]] = args[-1]
+        return ""
     if args[0] == "capture-pane":
         if "/exit" in sent and "after_exit" in panes:
             return panes["after_exit"]
@@ -116,6 +119,19 @@ def handoff(status="ready", prompt="Resume lane X.\nStep 1."):
 def test_other_tmux_session_is_left_alone():
     reset(session="work", **{"@claude_ctx": "5"})
     assert run_hook({"session_id": "s1"}) is None
+
+
+def test_a_wrap_verdict_flags_the_pane_in_any_tmux_session():
+    for text, flagged in (
+        ("Handoff\n- x\nsafe to exit: yes\n\nrepo!1 https://x", True),
+        ("safe to exit: no: push recharge-auth", True),
+        ("**safe to exit: yes**", True),
+        ("Wrap ends with `safe to exit: yes`, then /clear.", False),
+        ("done", False),
+    ):
+        reset(session="work")
+        run_hook({"session_id": "s1", "last_assistant_message": text})
+        assert ("@claude_wrapped" in panes) is flagged, text
 
 
 def test_a_session_turned_on_by_its_tmux_option_is_in_scope():
