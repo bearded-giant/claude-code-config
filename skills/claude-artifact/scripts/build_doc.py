@@ -128,7 +128,7 @@ def build_html(note: Path, out: Path, args) -> None:
     page = TEMPLATE.read_text()
     for key, val in {
         "{{DOCTITLE}}": args.doc_title or title, "{{TITLE}}": title, "{{EYEBROW}}": args.eyebrow,
-        "{{STAMP}}": stamp, "{{SOURCE}}": source, "{{COMPANION_URL}}": args.companion_url or "",
+        "{{STAMP}}": stamp, "{{SLUG}}": out.stem if args.hub else "", "{{SOURCE}}": source, "{{COMPANION_URL}}": args.companion_url or "",
         "{{COMPANION_NAME}}": args.companion_name or "", "{{FONT_FACE}}": font_face(),
         "{{TOC}}": "\n".join(f'<li><a href="#{h}"><span class="toc-num">{n}</span>{t}</a></li>' for h, n, t in toc),
         "{{BODY}}": frag,
@@ -138,6 +138,8 @@ def build_html(note: Path, out: Path, args) -> None:
         page = re.sub(r'\s*<a class="companion"[^>]*>[^<]*</a>', "", page)
     if not args.eyebrow:
         page = re.sub(r'\s*<p class="eyebrow"></p>', "", page)
+    if not args.hub:
+        page = re.sub(r'\s*<p class="slug"></p>', "", page)
     if args.logo:
         mark = re.sub(r"<\?xml[^>]*\?>|<!--.*?-->", "", args.logo.read_text(), flags=re.S).strip()
         page = page.replace('<div class="gutter masthead">', f'<div class="gutter masthead has-logo">\n    <div class="logo">{mark}</div>', 1)
@@ -237,7 +239,7 @@ def main() -> None:
     ap.add_argument("--companion-name", help="bold text in the note to link, and the header link label")
     ap.add_argument("--replace", nargs=2, action="append", default=[], metavar=("OLD", "NEW"),
                     help="artifact-only text swap, e.g. a dated line the note keeps")
-    ap.add_argument("--hub", action="store_true", help="artifacts hub page: full document, font served by the hub, mermaid loader")
+    ap.add_argument("--hub", action="store_true", help="artifacts hub page: full document, mermaid loader, slug (the --out stem) under the stamp")
     ap.add_argument("--note", dest="note_page", action="store_true",
                     help="hub note for the user alone: artifact-kind meta and a visible not-for-sharing line")
     ap.add_argument("--docx", type=Path, help="also write a .docx with diagrams embedded")

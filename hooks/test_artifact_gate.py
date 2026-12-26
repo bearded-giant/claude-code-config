@@ -132,9 +132,17 @@ def main():
         assert bash(f'grep -n "art publish" {nostamp}') == ""
         assert bash(f"git commit -m 'art publish {nostamp}'") == ""
 
-        art = "pnpm --filter art art publish {} --title 'a.md' --slug s --label 'Rev 2' --json"
-        assert bash(art.format(good)) == ""
-        assert bash(art.format(note)) == ""
+        art = "pnpm --filter art art publish {} --title 'a.md' --slug my-doc --label 'Rev 2' --json"
+        slugged = page("slugged.html", f"<h1>X</h1>{STAMP}<p><code>my-doc</code></p>")
+        assert bash(art.format(slugged)) == "", bash(art.format(slugged))
+        assert "`my-doc` not shown" in bash(art.format(good))
+        assert "`my-doc` not shown" in bash(art.format(note))
+        other = page("other.html", f"<h1>X</h1>{STAMP}<p>my-doc-note</p>")
+        assert "`my-doc` not shown" in bash(art.format(other))
+        above = page("above.html", f"<h1>X</h1><p>my-doc</p>{STAMP}")
+        assert "`my-doc` not shown" in bash(art.format(above))
+        assert bash(f"art publish {good}") == ""
+        assert bash(f"art publish {note}") == ""
         reason = bash("cd ~/dev/ai/artifact-publish && " + art.format(steer))
         assert "steer.html: audience steering" in reason, reason
         assert "stamp" in bash(f"art publish {nostamp}")

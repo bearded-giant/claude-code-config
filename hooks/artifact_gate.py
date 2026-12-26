@@ -34,6 +34,7 @@ STEER_RE = re.compile(
     r"|(?i:\bwhen you (?:present|pitch|meet|talk|walk)\b)"
     r"|(?i:\b(?:run (?:this|it) by|pitch (?:this |it )?to|bring (?:this|it) to)\b)"
 )
+SLUG_FLAG_RE = re.compile(r"--slug[=\s]+[\"']?([\w-]+)")
 HUB_TOOLS = (
     "mcp__artifacts-hub__publish_artifact",
     "mcp__artifacts-hub__import_artifact",
@@ -87,6 +88,13 @@ def problems(src, stamp=True, hub=True):
     return out + steer
 
 
+def slug_problem(src, slug):
+    shown = rf"{STAMP_RE.pattern}.{{0,200}}?(?<![\w-]){re.escape(slug)}(?![\w-])"
+    if re.search(shown, visible_text(src)):
+        return []
+    return [f"slug `{slug}` not shown under the stamp: add it as its own line there"]
+
+
 def shell_pages(command, cwd):
     try:
         lex = shlex.shlex(command, posix=True, punctuation_chars=True)
@@ -123,13 +131,19 @@ def collect(data):
         return problems(content, stamp=False) if content else []
     if tool == "Bash":
         out = []
-        for path in shell_pages(ti.get("command") or "", data.get("cwd")):
+        command = ti.get("command") or ""
+        pages = shell_pages(command, data.get("cwd"))
+        slugs = SLUG_FLAG_RE.findall(command)
+        if len(slugs) != len(pages):
+            slugs = [""] * len(pages)
+        for path, slug in zip(pages, slugs):
             try:
                 src = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 out.append(f"cannot read `{path}`: pass the page as an absolute path")
                 continue
-            out += [f"{path.name}: {p}" for p in problems(src)]
+            found = problems(src) + (slug_problem(src, slug) if slug else [])
+            out += [f"{path.name}: {p}" for p in found]
         return out
     if ti.get("action", "publish") != "publish" or ti.get("asset"):
         return []

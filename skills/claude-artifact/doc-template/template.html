@@ -99,6 +99,7 @@ h1 {
 .meta { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
 .stamp { margin: 0; padding: 3px 8px; font-size: 12px; background: var(--lime); color: var(--lime-ink); border-radius: 4px; }
 .companion { font-weight: 500; font-size: 15px; color: var(--band-ink); text-decoration-color: var(--lime); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.slug { flex-basis: 100%; margin: 0; font: 500 13px var(--f-code); color: var(--band-muted); overflow-wrap: anywhere; }
 .companion:hover { text-decoration-color: var(--band-ink); }
 .page { padding-block: 40px 96px; }
 .layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 56px; align-items: start; }
@@ -202,6 +203,7 @@ td code { white-space: nowrap; overflow-wrap: normal; }
     <div class="meta">
       <p class="stamp">{{STAMP}}</p>
       <a class="companion" href="{{COMPANION_URL}}">Companion: {{COMPANION_NAME}}</a>
+      <p class="slug">{{SLUG}}</p>
     </div>
   </div>
 </header>
