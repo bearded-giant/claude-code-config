@@ -212,6 +212,18 @@ Only generated links and files are pruned. OpenCode has no scheduler, so `/loop`
 | `/sec-ticket <key or url>... [--repo alias] [--fix] [--status s] [--queue] [--sweep]` | Research a security or bug ticket against the code: confirm it, find the root cause, propose the fix, each scored 1-5, as a vault note `areas/<repo>/<KEY>-<slug>.md` with rev, modified, and status (`new` `ready` `blocked` `in_progress` `in_review` `done` `wont_fix`). One item per ticket on doit list `security-tickets` holds the session log. `--fix` implements a note on a `<KEY>-<slug>` branch per repo with the key in every commit subject; `--fix --status ready` works every approved note. `--sweep` closes tickets whose MRs merged |
 | `/golden-run <questions.csv\|batch_id> [--against <batch_id>] [--base-url <url>] [--no-run]` | Replay a CSV of golden churn questions against an investigator-v2 deployment (`make golden-run`), pull every run's `full.json` (`make golden-pull`), grade each run with a per-row opus subagent (answered, correct, evidence, failure class), diff against an earlier batch (`make golden-diff`), and write the report into the active feature |
 
+### Slack intake
+
+Two `config/lanewatch.json` instances read the Slack conversations listed under `vars.conversations`, as the signed-in user and read only. `slack-intake-gate` (Haiku) looks for messages the reader has not read and wakes it. `slack-intake` (Fable) classes each one, tests claims on Haku's data, files asks and bugs as Haku requests, and posts the rest to one private channel, `vars.home`. Both run on an allow list, and their one Bash rule is `scripts/slack_intake.py`, which owns every other outside call. To read another conversation, add an `{id, name}` object: it is read from that moment on.
+
+| Path | Purpose |
+|---------|---------|
+| `config/slack_intake/gate.md`, `config/slack_intake/tick.md` | The two prompts. `{{key}}` is filled from the instance's `vars` |
+| `scripts/slack_intake.py [--instance <name>] <subcommand>` | The ledger (`conversations`, `seen`, `add`, `settle`, `cursor`, `open`), the private channel (`tell`, `replies`, `handled`), the checks and reads (`check-text`, `explorer-prs`, `list-pull`, `list-push`, `capture`), and the acts on a request or its pull request (`release`, `decline`, `hold`). `watch` runs on every pass with no model, `wake` queues a tick, and `--help` lists all. With `vars.dry` true nothing is posted, pushed or labelled |
+| `scripts/cdp.mjs <url> <out prefix>` | Text, links and a picture of a page in the debug Chrome on port 9222. `capture` calls it for one site only |
+
+`add`, `tell` and `check-text` take their text on stdin, or with `--file` from `in.txt` in the instance's state folder, which they then delete. The bot token for `vars.home` is in the Keychain (service `slack-intake`, account `bot`).
+
 ## Archive Search
 
 Unified FTS5 search across workspace archives and session transcripts. See [giant-tooling/docs/search-usage.md](https://github.com/bearded-giant/giant-tooling/blob/main/docs/search-usage.md) for full usage.

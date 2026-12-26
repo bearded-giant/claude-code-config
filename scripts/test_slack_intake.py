@@ -1006,3 +1006,66 @@ def test_the_tick_prompt_edits_the_file_the_script_syncs(w):
     assert w
     text = prompt("tick", dry=True)
     assert f"`{mod.LIST}`" in text and "Dry run: true" in text
+
+
+CONFIG = json.loads((PROMPTS.parent / "lanewatch.json").read_text(encoding="utf-8"))
+STATE_DIR = Path.home() / ".local/state/claude-lanewatch/tick/slack-intake"
+SLACK_READS = {
+    f"mcp__plugin_slack_slack__slack_read_{t}" for t in ("channel", "thread")
+}
+HAKU = (
+    "list_stores select_store catalog query_metrics sql list_tables get_table list_models get_model get_metric"
+    " find_value list_filter_values list_sources"
+    " list_feature_requests send_feature_request update_feature_request"
+)
+EDITS = {
+    f"Edit(/{p})" for p in (mod.LIST, STATE_DIR / "state.md", STATE_DIR / "in.txt")
+}
+GATE_ALLOW = SLACK_READS | {f"Bash({SCRIPT}:*)"}
+TICK_ALLOW = (
+    GATE_ALLOW
+    | EDITS
+    | {"Read", "mcp__plugin_slack_slack__slack_read_file"}
+    | {f"mcp__haku-admin__{t}" for t in HAKU.split()}
+)
+
+
+@pytest.mark.parametrize(
+    "name, page, allow",
+    [("slack-intake", "tick", TICK_ALLOW), ("slack-intake-gate", "gate", GATE_ALLOW)],
+)
+def test_an_instance_holds_exactly_the_tools_its_prompt_needs(w, name, page, allow):
+    assert w
+    cfg = mod.engine.settings(CONFIG[name])
+    assert sorted(cfg["allow"]) == sorted(allow)
+    assert Path(cfg["prompt"]).samefile(PROMPTS / f"{page}.md")
+    text = mod.engine.prompt_for(name, cfg, [], NOW)
+    assert "{{" not in text
+    named = {t for t in re.findall(r"mcp__[\w-]+", text) if not t.endswith("__")}
+    assert named and named <= allow
+    servers = {*cfg["mcp"], *(s.replace(":", "_") for s in cfg["servers"])}
+    assert {t.split("__")[1] for t in allow if t.startswith("mcp__")} == servers
+
+
+def test_the_watch_command_is_this_instances_own():
+    script, *args = CONFIG["slack-intake"]["tick"]["watch"][1:]
+    assert SCRIPT == f"python3 {script}"
+    a = mod.parser().parse_args(args)
+    assert (a.instance, a.cmd) == ("slack-intake", "watch")
+    assert not CONFIG["slack-intake-gate"]["tick"].get("watch")
+
+
+def test_without_a_home_a_command_fails_plainly_and_the_watch_is_silent(w, cli):
+    configure(w, home="", home_user="")
+    cfg = json.loads(w.config.read_text())
+    w.config.write_text(json.dumps({**cfg, "slack-intake-gate": {"tick": {}}}))
+    key = filed(cli)
+    w.prs = [pull()]
+    for args in (("tell", "--item", key), ("replies",)):
+        rc, out, err = cli(*args, stdin="hello")
+        assert (rc, out, err.count("\n")) == (2, "", 0) and "home" in err
+    for _ in range(2):
+        assert cli("watch") == (0, "", "")
+    log = (w.dir / "tick.log").read_text()
+    assert log.count("not a home") == 2 and "Error" not in log
+    assert not w.posts and not w.ran("security")

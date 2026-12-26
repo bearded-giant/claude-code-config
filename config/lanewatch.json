@@ -92,5 +92,100 @@
         "mcp__plugin_slack_slack__slack_read_thread"
       ]
     }
+  },
+  "slack-intake": {
+    "tick": {
+      "prompt": "/Users/bryan/dev/claude-code-config/config/slack_intake/tick.md",
+      "model": "f",
+      "heartbeat_minutes": 1440,
+      "timeout_seconds": 2400,
+      "mcp": [
+        "haku-admin"
+      ],
+      "servers": {
+        "plugin:slack:slack": {
+          "type": "http",
+          "url": "https://mcp.slack.com/mcp",
+          "oauth": {
+            "clientId": "1601185624273.8899143856786",
+            "callbackPort": 3118
+          }
+        }
+      },
+      "watch": [
+        "python3",
+        "/Users/bryan/.claude/scripts/slack_intake.py",
+        "--instance",
+        "slack-intake",
+        "watch"
+      ],
+      "vars": {
+        "conversations": [
+          {
+            "id": "C0CV3BY3259",
+            "name": "explorer group DM"
+          },
+          {
+            "id": "C0CUJJ97K34",
+            "name": "main group DM"
+          }
+        ],
+        "home": "",
+        "home_user": "",
+        "me": "U02PZBJ8D5J",
+        "store": 65874,
+        "file_store": 184386,
+        "dry": false
+      },
+      "allow": [
+        "Bash(python3 /Users/bryan/.claude/scripts/slack_intake.py:*)",
+        "Read",
+        "Edit(//Users/bryan/Recharge-Notes/areas/ai-reports/customer-journey-forecast-the-claims-checked-against-the-data.md)",
+        "Edit(//Users/bryan/.local/state/claude-lanewatch/tick/slack-intake/state.md)",
+        "Edit(//Users/bryan/.local/state/claude-lanewatch/tick/slack-intake/in.txt)",
+        "mcp__plugin_slack_slack__slack_read_channel",
+        "mcp__plugin_slack_slack__slack_read_thread",
+        "mcp__plugin_slack_slack__slack_read_file",
+        "mcp__haku-admin__list_stores",
+        "mcp__haku-admin__select_store",
+        "mcp__haku-admin__catalog",
+        "mcp__haku-admin__query_metrics",
+        "mcp__haku-admin__sql",
+        "mcp__haku-admin__list_tables",
+        "mcp__haku-admin__get_table",
+        "mcp__haku-admin__list_models",
+        "mcp__haku-admin__get_model",
+        "mcp__haku-admin__get_metric",
+        "mcp__haku-admin__find_value",
+        "mcp__haku-admin__list_filter_values",
+        "mcp__haku-admin__list_sources",
+        "mcp__haku-admin__list_feature_requests",
+        "mcp__haku-admin__send_feature_request",
+        "mcp__haku-admin__update_feature_request"
+      ]
+    }
+  },
+  "slack-intake-gate": {
+    "tick": {
+      "prompt": "/Users/bryan/dev/claude-code-config/config/slack_intake/gate.md",
+      "model": "h",
+      "heartbeat_minutes": 55,
+      "timeout_seconds": 300,
+      "servers": {
+        "plugin:slack:slack": {
+          "type": "http",
+          "url": "https://mcp.slack.com/mcp",
+          "oauth": {
+            "clientId": "1601185624273.8899143856786",
+            "callbackPort": 3118
+          }
+        }
+      },
+      "allow": [
+        "Bash(python3 /Users/bryan/.claude/scripts/slack_intake.py:*)",
+        "mcp__plugin_slack_slack__slack_read_channel",
+        "mcp__plugin_slack_slack__slack_read_thread"
+      ]
+    }
   }
 }
