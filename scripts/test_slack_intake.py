@@ -1,8 +1,11 @@
+import argparse
 import html
 import importlib.util
 import io
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -442,6 +445,39 @@ def test_a_thread_slack_gives_no_latest_reply_for_is_still_read(w, cli):
     assert [r["text"] for r in json.loads(cli("replies")[1])] == ["no"]
 
 
+def test_an_answer_goes_in_the_thread_of_a_tell_that_had_a_key_alone(w, cli):
+    assert cli("tell", "--key", "pr-60-row-24", stdin="row 24")[0] == 0
+    assert cli("tell", "--item", "pr-60-row-24", "--key", "re-1", stdin="ok")[0] == 0
+    first, second = w.messages
+    assert second["thread_ts"] == first["ts"]
+    assert cli("tell", "--item", "pr-61-row-25", stdin="who")[0] == 2
+
+
+def test_text_comes_from_one_file_once(w, cli):
+    cli("conversations")
+    given = w.dir / "in.txt"
+    odd = 'it\'s `x` $(id)\nEOF\n{"a": 1}'
+    given.write_text(json.dumps([msg(ts(1), odd)]))
+    assert cli("add", "--file", stdin="not read")[0] == 0
+    assert rows(w)[0]["text"] == odd and not given.exists()
+    rc, _, err = cli("add", "--file")
+    assert (rc, str(given) in err) == (2, True)
+    given.write_text("a table that sorts by name")
+    assert cli("check-text", f"{SRC}:{ts(1)}", "--file")[:2] == (0, "ok")
+    given.write_text("seen\n\ntwice")
+    assert cli("tell", "--key", "one", "--file")[0] == 0
+    assert texts(w) == ["seen\n\ntwice"]
+
+
+def test_a_text_is_checked_against_every_message_it_draws_on(w, cli):
+    cli("conversations")
+    two = [msg(ts(1)), {**msg(ts(2), "same here"), "from": "Priya Shah"}]
+    assert cli("add", stdin=json.dumps(two))[0] == 0
+    keys = [r["key"] for r in rows(w)]
+    assert cli("check-text", keys[0], stdin="priya also asked")[0] == 0
+    assert cli("check-text", *keys, stdin="priya also asked")[0] == 2
+
+
 def test_the_token_never_leaves(w, cli, monkeypatch):
     def refuse(url, form, headers, timeout):
         raise urllib.error.HTTPError(url, 500, TOKEN, headers, None)
@@ -686,8 +722,11 @@ def test_a_quiet_gate_is_told_once_but_not_when_the_mac_slept(w, cli, monkeypatc
     clock = {"at": NOW}
     monkeypatch.setattr(mod.time, "time", lambda: clock["at"])
     log = mod.engine.home("slack-intake-gate") / "ticks.jsonl"
-    good = {"start": NOW - 60, "ok": True}
-    log.write_text(json.dumps(good) + "\n" + json.dumps({"start": NOW, "ok": False}))
+    lines = [
+        {"start": NOW - 60, "ok": True, "result": "woke: 2 new"},
+        {"start": NOW, "ok": False, "result": "quiet"},
+    ]
+    log.write_text("\n".join(json.dumps(ln) for ln in lines))
     cli("watch")
     clock["at"] += 9 * 3600
     cli("watch")
@@ -696,6 +735,24 @@ def test_a_quiet_gate_is_told_once_but_not_when_the_mac_slept(w, cli, monkeypatc
         clock["at"] += 900
         cli("watch")
     assert len(w.posts) == 1 and "slack-intake-gate has had no good run" in texts(w)[0]
+
+
+@pytest.mark.parametrize(
+    "said, good",
+    [
+        ("quiet", True),
+        ("`quiet`\n", True),
+        ("woke: 12 new", True),
+        ("unread: haku asks", False),
+        ("woke: 2 new\nunread: haku asks", False),
+        ("Permission to use the tool was denied", False),
+    ],
+)
+def test_a_gate_run_is_good_only_when_it_read_everything(w, said, good):
+    assert w
+    log = mod.engine.home("g-gate") / "ticks.jsonl"
+    log.write_text(json.dumps({"start": NOW, "ok": True, "result": said}))
+    assert mod.last_good("g-gate") == (NOW if good else 0)
 
 
 def test_wake_queues_an_event_without_text(cli):
@@ -903,3 +960,49 @@ def test_the_watch_stops_calling_out_before_the_engine_kills_it(monkeypatch):
     monkeypatch.setitem(mod.UNTIL, "at", time.monotonic())
     with pytest.raises(mod.Fail, match="out of time"):
         mod.left(30)
+
+
+PROMPTS = Path(__file__).resolve().parent.parent / "config" / "slack_intake"
+SCRIPT = "python3 /Users/bryan/.claude/scripts/slack_intake.py"
+
+
+def prompt(name, **changes):
+    more = {"me": OTHER, "store": 65874, "file_store": 184386}
+    tick = {
+        "prompt": str(PROMPTS / f"{name}.md"),
+        "vars": {**VARS, **more, **changes},
+    }
+    event = {"at": NOW, "kind": "slack", "text": "2 new in Slack"}
+    cfg = mod.engine.settings({"tick": tick})
+    return mod.engine.prompt_for("slack-intake", cfg, [event], NOW)
+
+
+@pytest.mark.parametrize("name", ["gate", "tick"])
+def test_a_prompt_fills_and_names_only_commands_that_exist(w, name):
+    assert w
+    text = prompt(name)
+    assert "{{" not in text and "}}" not in text
+    spans = [s.strip() for s in re.findall(r"`([^`\n]+)`", text)]
+    said = [
+        s.removeprefix(lead)
+        for s in spans
+        for lead in (f"{SCRIPT} ", "intake ")
+        if s.startswith(lead) and s not in ("intake X", f"{SCRIPT} X")
+    ]
+    assert len(said) > 3
+    sub = next(
+        a for a in mod.parser()._actions if isinstance(a, argparse._SubParsersAction)
+    )
+    takes_text = {n for n, c in sub.choices.items() if "--file" in c.format_help()}
+    for command in said:
+        argv = shlex.split(re.sub(r"<[^>]+>", "x", command))
+        a = mod.parser().parse_args(argv)
+        assert (a.cmd in takes_text) == getattr(a, "file", False)
+    flags = {f for c in sub.choices.values() for f in c._option_string_actions}
+    assert set(re.findall(r"--[a-z]+", text)) <= flags
+
+
+def test_the_tick_prompt_edits_the_file_the_script_syncs(w):
+    assert w
+    text = prompt("tick", dry=True)
+    assert f"`{mod.LIST}`" in text and "Dry run: true" in text

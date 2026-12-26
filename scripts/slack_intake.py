@@ -57,6 +57,7 @@ HOME_DAYS = 60
 RUN_LENGTH = 8
 RELEASE_WAIT = 3600
 GATE_QUIET = 7200
+GATE_READ = re.compile(r"\W*(quiet|woke: \d+ new)\W*")
 # a longer gap between two passes means the mac slept, and the gate with it
 ASLEEP = 3600
 # the engine kills a watch at 20 s and drops what it printed
@@ -263,7 +264,7 @@ def add(it, text):
     try:
         given = json.loads(text)
     except ValueError as exc:
-        raise Refused(f"stdin is not JSON: {exc}") from None
+        raise Refused(f"the text is not JSON: {exc}") from None
     new = [message(it, m) for m in (given if isinstance(given, list) else [given])]
     out, landed = [], False
     with it.lock():
@@ -415,7 +416,9 @@ def tell(it, text, item="", key=""):
         raise Refused("nothing to tell")
     if key:
         matched(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,80}", key, "a key")
-    if item and not re.fullmatch(r"request-[1-9]\d{0,8}", item):
+    # a tell with a key alone opened a thread under that key: an answer goes there
+    known = re.fullmatch(r"request-[1-9]\d{0,8}", item) or thread_of(it.state(), item)
+    if item and not known:
         row_of(it.rows(), item)
     full = f"{item}|{key or digest(text)}"
     home = it.home
@@ -527,10 +530,11 @@ def leak(it, text, rows):
     return None
 
 
-def check_text(it, key, text):
+def check_text(it, keys, text):
     if not text.strip():
-        raise Refused("no text on stdin")
-    found = leak(it, text, [row_of(it.rows(), key)])
+        raise Refused("no text")
+    rows = it.rows()
+    found = leak(it, text, [row_of(rows, k) for k in keys])
     if found:
         raise Refused(f"the text holds {found}: reword it")
     return "ok"
@@ -900,7 +904,8 @@ def track(it, step):
 
 def last_good(gate):
     for ln in reversed(load(engine.home(gate) / "ticks.jsonl", [])):
-        if ln.get("ok"):
+        # a run that could not read slack still exits well: only its answer says so
+        if ln.get("ok") and GATE_READ.fullmatch(ln.get("result") or ""):
             return ln["start"]
     return 0
 
@@ -951,8 +956,16 @@ def watch(it):
     return f"{len(waiting)} new from the owner in home: run replies" if waiting else ""
 
 
-def stdin():
-    return sys.stdin.read()
+def text_in(it, a):
+    if not a.file:
+        return sys.stdin.read()
+    path = it.dir / "in.txt"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise Refused(f"no {path}: write the text there first") from None
+    path.unlink()
+    return text
 
 
 def default_instance():
@@ -979,11 +992,15 @@ def parser():
             c.add_argument(a)
         return c
 
+    def takes_text(c):
+        # a message's own text in a heredoc could end it and run its next line
+        c.add_argument("--file", action="store_true", help="in.txt, once, not stdin")
+
     command("conversations", "each conversation, its cursor and its 7-day parents")
     c = command("seen", "the ts not read yet, oldest first", "conversation")
     c.add_argument("ts", nargs="+")
     c.add_argument("--thread", default="")
-    command("add", "ledger rows from JSON on stdin, one object or a list")
+    takes_text(command("add", "ledger rows from JSON, one object or a list"))
     c = command("settle", "how a row ended", "key")
     c.add_argument("status", choices=SETTLED)
     c.add_argument("--request", default="")
@@ -991,7 +1008,8 @@ def parser():
     c = command("cursor", "move a cursor forward", "conversation", "ts")
     c.add_argument("--thread", default="")
     command("open", "the rows not finished, one JSON a line")
-    c = command("tell", "post stdin to home, in the item's thread, once a key")
+    c = command("tell", "post a text to home, in the item's thread, once a key")
+    takes_text(c)
     c.add_argument("--item", default="")
     c.add_argument("--key", default="")
     command("replies", "the owner's replies in home not handled yet")
@@ -1003,7 +1021,9 @@ def parser():
     )
     command("watch", "tell what changed, print one line when the owner replied")
     command("wake", "queue the tick", "count")
-    command("check-text", "refuse stdin when it gives away the source", "key")
+    c = command("check-text", "refuse a text that gives away its messages' source")
+    c.add_argument("key", nargs="+")
+    takes_text(c)
     c = command("explorer-prs", "merged pull requests, one's body, a research file")
     c.add_argument("what", nargs="?", default="")
     command("list-pull", "refresh the running list from Notion")
@@ -1019,16 +1039,16 @@ def dispatch(it, a):
     return {
         "conversations": lambda: conversations(it),
         "seen": lambda: seen(it, a.conversation, a.ts, a.thread),
-        "add": lambda: add(it, stdin()),
+        "add": lambda: add(it, text_in(it, a)),
         "settle": lambda: settle(it, a.key, a.status, a.request, a.row),
         "cursor": lambda: cursor(it, a.conversation, a.ts, a.thread),
         "open": lambda: open_rows(it),
-        "tell": lambda: tell(it, stdin(), a.item, a.key),
+        "tell": lambda: tell(it, text_in(it, a), a.item, a.key),
         "replies": lambda: json.dumps(unhandled(it), indent=1),
         "handled": lambda: handled(it, a.thread, a.ts),
         "watch": lambda: watch(it),
         "wake": lambda: wake(it, a.count),
-        "check-text": lambda: check_text(it, a.key, stdin()),
+        "check-text": lambda: check_text(it, a.key, text_in(it, a)),
         "explorer-prs": lambda: explorer_prs(a.what),
         "list-pull": list_pull,
         "list-push": lambda: list_push(it),
